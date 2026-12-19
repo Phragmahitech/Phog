@@ -117,8 +117,8 @@ public:
         const float fp = clampf (pos, 0.0f, 1.0f) * (float) (numFrames - 1);
         const int f0 = std::min ((int) fp, numFrames - 2);
         const float ff = fp - (float) f0;
-        const float x = phase * (float) size;
-        const int i = (int) x;
+        const float x = (phase - std::floor (phase)) * (float) size;
+        const int i = std::min ((int) x, size - 1);
         const float fr = x - (float) i;
         const float* t0 = table (f0, level);
         const float* t1 = table (f0 + 1, level);
@@ -609,8 +609,9 @@ struct ModDelay
         delaySamples = clampf (delaySamples, 1.0f, (float) (n - 3));
         float rp = (float) pos - delaySamples;
         if (rp < 0.0f) rp += (float) n;
-        const int i = (int) rp;
-        const float f = rp - (float) i;
+        int i = (int) rp;
+        if (i >= n) { i -= n; rp -= (float) n; }
+        const float f = std::max (0.0f, rp - (float) i);
         const float a = buf[(size_t) i], b = buf[(size_t) ((i + 1) % n)];
         if (++pos >= n) pos = 0;
         return a + f * (b - a);
@@ -977,7 +978,7 @@ private:
             if (untuned)
                 cents += 700.0f * v.randOffset[(size_t) i];       // grappe sans hauteur nette
             const float hz = noteToHz (baseNote + cents / 100.0f);
-            v.inc[(size_t) i] = hz / sr;
+            v.inc[(size_t) i] = std::min (hz / sr, 0.45f);          // au-delà de Nyquist : borné
             v.level[(size_t) i] = Wavetables::levelFor (hz, sr);
             const float pan = clampf (s * modWidth * ((i & 1) ? -1.0f : 1.0f), -1.0f, 1.0f);
             v.panL[(size_t) i] = std::cos ((pan + 1.0f) * pi * 0.25f);
@@ -997,7 +998,7 @@ private:
                 float cents = params.detune * s * 1.3f;
                 if (untuned) cents += 700.0f * v.randOffset[(size_t) (6 - i)];
                 const float hz = noteToHz (baseNote + intervals[idx] + cents / 100.0f);
-                v.tInc[(size_t) i] = hz / sr;
+                v.tInc[(size_t) i] = std::min (hz / sr, 0.45f);
                 v.tLevel[(size_t) i] = Wavetables::levelFor (hz, sr);
             }
         }
@@ -1589,7 +1590,8 @@ private:
                     const int size = (int) s.line.size();
                     float rp = (float) s.linePos - s.lineDelay;
                     if (rp < 0.0f) rp += (float) size;
-                    const int ri = (int) rp;
+                    int ri = (int) rp;
+                    if (ri >= size) { ri -= size; rp -= (float) size; }
                     const float fr = rp - (float) ri;
                     const float a = s.line[(size_t) ri], b = s.line[(size_t) ((ri + 1) % size)];
                     const float out = a + fr * (b - a);
@@ -1680,7 +1682,8 @@ private:
             {
                 float rp = (float) delayPos - delaySamples;
                 if (rp < 0.0f) rp += (float) size;
-                const int ri = (int) rp;
+                int ri = (int) rp;
+                if (ri >= size) { ri -= size; rp -= (float) size; }       // arrondi float au bord du tampon
                 const float fr = rp - (float) ri;
                 const int rj = (ri + 1) % size;
                 const float dl = delayL[(size_t) ri] + fr * (delayL[(size_t) rj] - delayL[(size_t) ri]);
