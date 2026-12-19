@@ -1,1 +1,0 @@
-/usr/bin/c++ -fsanitize=address -fno-omit-frame-pointer -g -fsanitize=address CMakeFiles/PhogEngineTests.dir/Tests/EngineTests.cpp.o -o PhogEngineTests 
