@@ -253,6 +253,13 @@ struct Sample
     {
         const int n = (int) ch.size();
         if (n < 2) return 0.0f;
+        if (pos >= 0.0 && pos < (double) (n - 1))
+        {
+            const int i = (int) pos;
+            const float f = (float) (pos - (double) i);
+            const float* d = ch.data() + i;
+            return d[0] + f * (d[1] - d[0]);
+        }
         pos = std::fmod (pos, (double) n);
         if (pos < 0.0) pos += (double) n;
         const int i = (int) pos;
@@ -450,11 +457,12 @@ struct PadVoice
     float tGain = 0.0f, oscGain = 1.0f;
 
     // GRAIN
-    struct Grain { bool active = false; double pos = 0.0; double inc = 1.0; int age = 0, len = 1; float panL = 0.7f, panR = 0.7f; };
+    struct Grain { bool active = false; double pos = 0.0; double inc = 1.0; int age = 0, len = 1; float panL = 0.7f, panR = 0.7f, phase = 0.0f, phaseInc = 1.0f; };
     static constexpr int maxGrains = 48;
     std::array<Grain, maxGrains> grains {};
     double playhead = 0.0;
     float grainTimer = 0.0f, grainRate = 1.0f;
+    int numGrains = 0;
 
     bool active() const noexcept { return env.active(); }
 };
@@ -649,7 +657,7 @@ public:
     {
         for (auto& v : voices) { v.env = Adsr(); v.note = -1; v.held = v.released = false; v.filterL.reset(); v.filterR.reset(); }
         for (auto& s : spices) s.active = false;
-        for (auto& v : voices) for (auto& g : v.grains) g.active = false;
+        for (auto& v : voices) v.numGrains = 0;
         std::fill (delayL.begin(), delayL.end(), 0.0f);
         std::fill (delayR.begin(), delayR.end(), 0.0f);
         delayPos = 0; delayDampL.z = delayDampR.z = 0.0f; crushHoldL = crushHoldR = 0.0f; crushCount = 0;
@@ -791,7 +799,7 @@ private:
             if (smp == nullptr || smp->length() < 2) smp = &texture;
             v.playhead = (double) modGrainPos * smp->length();
             v.grainTimer = 0.0f;
-            for (auto& g : v.grains) g.active = false;
+            v.numGrains = 0;
         }
         v.env.set (params.attackMs, params.decayMs, params.sustain, params.releaseMs, sr);
         v.env.noteOn();
@@ -1143,9 +1151,9 @@ private:
                 if (v.grainTimer <= 0.0f)
                 {
                     v.grainTimer += interval * (0.6f + 0.8f * rng.uni());
-                    for (auto& gr : v.grains)
-                        if (! gr.active)
+                    if (v.numGrains < PadVoice::maxGrains)
                         {
+                            auto& gr = v.grains[(size_t) v.numGrains++];
                             gr.active = true;
                             gr.age = 0;
                             gr.len = std::max (16, (int) (grainLen * (0.75f + 0.5f * rng.uni())));
@@ -1166,20 +1174,25 @@ private:
                             const float pan = rng.bi() * modWidth;
                             gr.panL = std::cos ((pan + 1.0f) * pi * 0.25f);
                             gr.panR = std::sin ((pan + 1.0f) * pi * 0.25f);
-                            break;
+                            gr.phase = 0.0f;
+                            gr.phaseInc = (float) hannSize / (float) gr.len;
                         }
                 }
 
-                for (auto& gr : v.grains)
+                for (int k = 0; k < v.numGrains;)
                 {
-                    if (! gr.active) continue;
-                    const float w = hann[(size_t) ((gr.age * hannSize) / gr.len)];
+                    auto& gr = v.grains[(size_t) k];
+                    const float w = hann[(size_t) (gr.phase)];
+                    gr.phase += gr.phaseInc;
                     const float a = smp.read (smp.L, gr.pos) * w;
                     const float b = stereo ? smp.read (smp.R, gr.pos) * w : a;
                     sl += (a * 0.8f + b * 0.2f) * gr.panL;
                     sr_ += (b * 0.8f + a * 0.2f) * gr.panR;
                     gr.pos += gr.inc;
-                    if (++gr.age >= gr.len) gr.active = false;
+                    if (++gr.age >= gr.len)
+                        gr = v.grains[(size_t) --v.numGrains];      // retire en échangeant avec le dernier
+                    else
+                        ++k;
                 }
                 sl *= grainGain; sr_ *= grainGain;
             }
