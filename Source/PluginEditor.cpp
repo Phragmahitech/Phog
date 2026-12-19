@@ -1,0 +1,657 @@
+#include "PluginEditor.h"
+#include "BinaryData.h"
+
+using P = PhogAudioProcessor;
+using L = PhogLookAndFeel;
+
+//==============================================================================
+// Look
+PhogLookAndFeel::PhogLookAndFeel()
+{
+    semiBoldFace = juce::Typeface::createSystemTypefaceFor (BinaryData::ChakraPetchSemiBold_ttf, (size_t) BinaryData::ChakraPetchSemiBold_ttfSize);
+    boldFace = juce::Typeface::createSystemTypefaceFor (BinaryData::ChakraPetchBold_ttf, (size_t) BinaryData::ChakraPetchBold_ttfSize);
+
+    setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff24363e));
+    setColour (juce::PopupMenu::textColourId, text());
+    setColour (juce::PopupMenu::highlightedBackgroundColourId, accent());
+}
+
+juce::Font PhogLookAndFeel::font (float height, bool bold, float tracking) const
+{
+    const juce::Font base (juce::FontOptions (bold ? boldFace : semiBoldFace).withPointHeight (height));
+    return tracking > 0.0f ? base.withExtraKerningFactor (tracking) : base;
+}
+
+juce::Path PhogLookAndFeel::chamfered (juce::Rectangle<float> r, float cut)
+{
+    cut = juce::jmin (cut, r.getWidth() * 0.5f, r.getHeight() * 0.5f);
+    juce::Path p;
+    p.startNewSubPath (r.getX() + cut, r.getY());
+    p.lineTo (r.getRight() - cut, r.getY());
+    p.lineTo (r.getRight(), r.getY() + cut);
+    p.lineTo (r.getRight(), r.getBottom() - cut);
+    p.lineTo (r.getRight() - cut, r.getBottom());
+    p.lineTo (r.getX() + cut, r.getBottom());
+    p.lineTo (r.getX(), r.getBottom() - cut);
+    p.lineTo (r.getX(), r.getY() + cut);
+    p.closeSubPath();
+    return p;
+}
+
+void PhogLookAndFeel::drawPanel (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& title, const juce::Font& f)
+{
+    const auto shape = chamfered (r, 8.0f);
+    juce::DropShadow (juce::Colours::black.withAlpha (0.28f), 14, { 0, 4 }).drawForPath (g, shape);
+    g.setGradientFill (juce::ColourGradient (panelTop(), 0.0f, r.getY(), panelBottom(), 0.0f, r.getBottom(), false));
+    g.fillPath (shape);
+    g.setColour (edge().withAlpha (0.8f));
+    g.strokePath (shape, juce::PathStrokeType (0.6f));
+    g.setColour (juce::Colours::white.withAlpha (0.10f));
+    g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + 8.0f, r.getRight() - 8.0f);
+
+    if (title.isNotEmpty())
+    {
+        g.setFont (f);
+        g.setColour (lilac());
+        g.drawText (title, r.withHeight (22.0f).translated (12.0f, 4.0f).withWidth (r.getWidth() - 24.0f), juce::Justification::centredLeft, false);
+    }
+}
+
+void PhogLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,
+                                          float start, float end, juce::Slider& s)
+{
+    const bool big = (bool) s.getProperties().getWithDefault ("big", false);
+    const bool bipolar = (bool) s.getProperties().getWithDefault ("bipolar", false);
+    const auto colour = s.getProperties().contains ("colour") ? juce::Colour ((juce::uint32) (juce::int64) s.getProperties()["colour"]) : accent();
+    const bool enabled = s.isEnabled();
+
+    auto area = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h);
+
+    // Nom en haut, valeur en bas
+    const float nameH = big ? 18.0f : 13.0f, valueH = big ? 20.0f : 14.0f;
+    auto nameArea = area.removeFromTop (nameH);
+    auto valueArea = area.removeFromBottom (valueH);
+
+    g.setColour (enabled ? dim() : dim().withAlpha (0.4f));
+    g.setFont (font (big ? 12.0f : 9.5f, true, 0.18f));
+    g.drawText (s.getName(), nameArea, juce::Justification::centred, false);
+
+    g.setColour (enabled ? text() : text().withAlpha (0.35f));
+    g.setFont (font (big ? 15.0f : 10.5f, true, 0.04f));
+    g.drawText (s.getTextFromValue (s.getValue()), valueArea, juce::Justification::centred, false);
+
+    const float radius = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - (big ? 6.0f : 3.0f);
+    const auto c = area.getCentre();
+    const float arcR = radius, bodyR = radius - (big ? 10.0f : 5.5f);
+    const float thick = big ? 2.6f : 1.6f;   // traits fins
+
+    // Piste
+    juce::Path track;
+    track.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, start, end, true);
+    g.setColour (juce::Colour (0xff1a2930));
+    g.strokePath (track, juce::PathStrokeType (thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Valeur (dégradé orange -> mauve ; depuis le centre pour les réglages bipolaires)
+    const float angle = start + pos * (end - start);
+    const float from = bipolar ? start + 0.5f * (end - start) : start;
+    if (std::abs (angle - from) > 0.001f)
+    {
+        juce::Path value;
+        value.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, juce::jmin (from, angle), juce::jmax (from, angle), true);
+        juce::ColourGradient grad (colour, c.x - arcR, c.y + arcR, mauve(), c.x + arcR, c.y - arcR, false);
+        if (colour != accent())
+            grad = juce::ColourGradient (colour, c.x - arcR, c.y, colour.brighter (0.25f), c.x + arcR, c.y, false);
+        g.setGradientFill (grad);
+        g.setOpacity (enabled ? 1.0f : 0.35f);
+        g.strokePath (value, juce::PathStrokeType (thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setOpacity (1.0f);
+    }
+
+    // Corps : anneau cuivre, centre turquoise sombre
+    juce::DropShadow (juce::Colours::black.withAlpha (0.35f), big ? 14 : 7, { 0, big ? 4 : 2 })
+        .drawForPath (g, [&] { juce::Path p; p.addEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (c)); return p; }());
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff4f6873), c.x, c.y - bodyR, juce::Colour (0xff2a3c44), c.x, c.y + bodyR, false));
+    g.fillEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (c));
+    g.setColour (lilac().withAlpha (enabled ? 0.85f : 0.35f));
+    g.drawEllipse (juce::Rectangle<float> (bodyR * 2.0f, bodyR * 2.0f).withCentre (c), big ? 0.9f : 0.6f);
+
+    // Index
+    const auto tip = c.getPointOnCircumference (bodyR - (big ? 6.0f : 3.0f), angle);
+    const auto base = c.getPointOnCircumference (bodyR * (big ? 0.35f : 0.25f), angle);
+    g.setColour (enabled ? text() : text().withAlpha (0.35f));
+    g.drawLine ({ base, tip }, big ? 1.6f : 1.1f);
+}
+
+void PhogLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
+{
+    const auto area = b.getLocalBounds().toFloat().reduced (0.5f);
+    const auto shape = chamfered (area, juce::jmin (5.0f, area.getHeight() * 0.25f));
+    const bool on = b.getToggleState();
+    const auto tint = b.getProperties().contains ("colour") ? juce::Colour ((juce::uint32) (juce::int64) b.getProperties()["colour"]) : accent();
+
+    if (on)
+    {
+        juce::ColourGradient grad (tint, area.getX(), area.getY(), tint == accent() ? mauve() : tint.darker (0.3f), area.getRight(), area.getBottom(), false);
+        g.setGradientFill (grad);
+        g.fillPath (shape);
+        g.setColour (juce::Colours::white.withAlpha (over ? 0.35f : 0.18f));
+        g.strokePath (shape, juce::PathStrokeType (0.6f));
+    }
+    else
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a5059), 0.0f, area.getY(), juce::Colour (0xff2e424a), 0.0f, area.getBottom(), false));
+        g.fillPath (shape);
+        g.setColour (over ? tint.withAlpha (0.9f) : edge());
+        g.strokePath (shape, juce::PathStrokeType (0.6f));
+    }
+
+    if (down)
+    {
+        g.setColour (juce::Colours::black.withAlpha (0.2f));
+        g.fillPath (shape);
+    }
+}
+
+void PhogLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
+{
+    const bool on = b.getToggleState();
+    auto colour = on ? juce::Colour (0xff0b1216) : text();
+    if (! b.isEnabled())
+        colour = colour.withAlpha (0.3f);
+    g.setColour (colour);
+    g.setFont (font (juce::jlimit (8.5f, 11.0f, (float) b.getHeight() * 0.42f), true, 0.14f));
+    g.drawText (b.getButtonText(), b.getLocalBounds().reduced (2, 0), juce::Justification::centred, true);
+}
+
+void PhogLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int w, int h)
+{
+    g.fillAll (juce::Colour (0xff24363e));
+    g.setColour (edge());
+    g.drawRect (juce::Rectangle<float> (0.0f, 0.0f, (float) w, (float) h), 0.6f);
+}
+
+void PhogLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive,
+                                           bool isHighlighted, bool isTicked, bool, const juce::String& itemText,
+                                           const juce::String&, const juce::Drawable*, const juce::Colour*)
+{
+    if (isSeparator)
+    {
+        g.setColour (edge());
+        g.fillRect (area.reduced (10, 0).withHeight (1).withY (area.getCentreY()));
+        return;
+    }
+
+    auto r = area.reduced (3, 1);
+    if (isHighlighted && isActive)
+    {
+        g.setGradientFill (juce::ColourGradient (accent(), (float) r.getX(), 0.0f, mauve(), (float) r.getRight(), 0.0f, false));
+        g.fillRect (r);
+    }
+    if (isTicked)
+    {
+        g.setColour (isHighlighted ? juce::Colours::white : accent());
+        g.fillRect (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) r.getX() + 12.0f, (float) r.getCentreY() }));
+    }
+    g.setColour (! isActive ? dim().withAlpha (0.6f) : isHighlighted ? juce::Colours::white : text());
+    g.setFont (getPopupMenuFont());
+    g.drawText (itemText, r.withTrimmedLeft (24).withTrimmedRight (10), juce::Justification::centredLeft, true);
+}
+
+void PhogLookAndFeel::getIdealPopupMenuItemSize (const juce::String& itemText, bool isSeparator, int, int& w, int& h)
+{
+    if (isSeparator) { w = 60; h = 9; return; }
+    h = 24;
+    w = juce::jmax (150, (int) std::ceil (juce::GlyphArrangement::getStringWidth (getPopupMenuFont(), itemText)) + 44);
+}
+
+
+//==============================================================================
+// Écran
+Nebula::Nebula (PhogAudioProcessor& p, PhogLookAndFeel& l) : processor (p), lf (l)
+{
+    setInterceptsMouseClicks (false, false);
+    lastCount = processor.lastSpice().count;
+    startTimerHz (30);
+}
+
+Nebula::~Nebula() { stopTimer(); }
+
+void Nebula::timerCallback()
+{
+    history[(size_t) historyPos] = processor.evolutionValue();
+    historyPos = (historyPos + 1) % (int) history.size();
+
+    const auto dot = processor.lastSpice();
+    if (dot.count != lastCount)
+    {
+        const int added = (int) juce::jmin<uint32_t> (6, dot.count - lastCount);
+        for (int i = 0; i < added; ++i)
+            particles.push_back ({ (dot.pan + 1.0f) * 0.5f + (i > 0 ? (rng.nextFloat() - 0.5f) * 0.2f : 0.0f),
+                                   juce::jlimit (0.0f, 1.0f, dot.height + (rng.nextFloat() - 0.5f) * 0.12f),
+                                   1.0f, 2.0f + rng.nextFloat() * 2.5f });
+        lastCount = dot.count;
+        if (particles.size() > 80) particles.erase (particles.begin(), particles.begin() + (long) (particles.size() - 80));
+    }
+    for (auto& pt : particles) pt.life -= 0.022f;
+    particles.erase (std::remove_if (particles.begin(), particles.end(), [] (const Particle& pt) { return pt.life <= 0.0f; }), particles.end());
+
+    activity += (processor.activityValue() - activity) * 0.12f;
+    duck += (processor.duckValue() - duck) * 0.5f;
+    drift += 0.004f + 0.01f * activity;
+    repaint();
+}
+
+void Nebula::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat();
+    const auto shape = L::chamfered (r, 8.0f);
+    g.saveState();
+    g.reduceClipRegion (shape);
+
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1b2d35), 0.0f, r.getY(), L::screen(), 0.0f, r.getBottom(), false));
+    g.fillPath (shape);
+
+    // grille fine
+    g.setColour (L::edge().withAlpha (0.14f));
+    for (int i = 1; i < 12; ++i) g.drawVerticalLine ((int) (r.getX() + r.getWidth() * (float) i / 12.0f), r.getY(), r.getBottom());
+    for (int i = 1; i < 5; ++i)  g.drawHorizontalLine ((int) (r.getY() + r.getHeight() * (float) i / 5.0f), r.getX(), r.getRight());
+
+    // brouillard : trois nappes de lumière qui dérivent
+    const float evo = history[(size_t) ((historyPos + (int) history.size() - 1) % (int) history.size())];
+    const juce::Colour fogColours[] = { L::accent(), L::mauve(), L::lilac() };
+    for (int i = 0; i < 3; ++i)
+    {
+        const float t = drift * (0.6f + 0.25f * (float) i) + (float) i * 2.1f;
+        const float cx = r.getX() + r.getWidth() * (0.5f + 0.32f * std::sin (t) + 0.08f * evo);
+        const float cy = r.getY() + r.getHeight() * (0.55f + 0.18f * std::cos (t * 0.7f));
+        const float rad = r.getHeight() * (0.55f + 0.25f * activity);
+        const float a = 0.05f + 0.33f * activity;
+        juce::ColourGradient fog (fogColours[i].withAlpha (a), cx, cy, fogColours[i].withAlpha (0.0f), cx + rad, cy, true);
+        g.setGradientFill (fog);
+        g.fillEllipse (cx - rad, cy - rad * 0.6f, rad * 2.0f, rad * 1.2f);
+    }
+
+    // ÉVOLUTION
+    {
+        juce::Path p;
+        const int n = (int) history.size();
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = history[(size_t) ((historyPos + i) % n)];
+            const float x = r.getX() + 14.0f + (r.getWidth() - 28.0f) * (float) i / (float) (n - 1);
+            const float y = r.getCentreY() + 10.0f - v * r.getHeight() * 0.3f;
+            if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+        }
+        g.setColour (L::accent().withAlpha (0.25f));
+        g.strokePath (p, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (L::accent().withAlpha (0.95f));
+        g.strokePath (p, juce::PathStrokeType (1.1f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // épices
+    for (const auto& pt : particles)
+    {
+        const float x = r.getX() + 18.0f + (r.getWidth() - 36.0f) * pt.x;
+        const float y = r.getY() + 34.0f + (r.getHeight() - 64.0f) * (1.0f - pt.y);
+        const float rad = pt.size * (1.0f + (1.0f - pt.life) * 2.2f);
+        g.setColour (L::lilac().withAlpha (pt.life * 0.25f));
+        g.fillEllipse (x - rad * 2.2f, y - rad * 2.2f, rad * 4.4f, rad * 4.4f);
+        g.setColour (juce::Colours::white.withAlpha (pt.life * 0.9f));
+        g.fillEllipse (x - rad * 0.5f, y - rad * 0.5f, rad, rad);
+    }
+
+    // ducking : une ligne en bas
+    g.setColour (L::edge().withAlpha (0.5f));
+    const float barY = r.getBottom() - 12.0f;
+    g.fillRect (r.getX() + 14.0f, barY, r.getWidth() - 28.0f, 1.0f);
+    g.setColour (L::mauve().withAlpha (0.9f));
+    g.fillRect (r.getX() + 14.0f, barY - 1.0f, (r.getWidth() - 28.0f) * juce::jlimit (0.0f, 1.0f, duck), 3.0f);
+
+    // légendes
+    using Id = PhogAudioProcessor::Id;
+    static const char* modes[] = { "TUNED", "DRONE", "UNTUNED" };
+    const int mode = juce::jlimit (0, 2, (int) std::round (processor.getParam (Id::mode)));
+    const bool noise = processor.getParam (Id::engine) > 0.5f;
+    auto* posParam = processor.apvts.getParameter (Id::position);
+    juce::String info = juce::String (modes[mode]) + "  /  " + (noise ? "NOISE" : "WAVE " + posParam->getCurrentValueAsText());
+    g.setFont (lf.font (10.5f, true, 0.16f));
+    g.setColour (L::text().withAlpha (0.85f));
+    g.drawText (info, r.reduced (14.0f, 10.0f).withHeight (14.0f), juce::Justification::centredLeft, false);
+    g.setColour (L::dim().withAlpha (0.8f));
+    g.drawText ("VOICES " + juce::String (processor.getEngine().getActiveVoices()), r.reduced (14.0f, 10.0f).withHeight (14.0f), juce::Justification::centredRight, false);
+    g.setFont (lf.font (9.0f, true, 0.2f));
+    g.setColour (L::accent().withAlpha (0.8f));
+    g.drawText ("EVOLUTION", r.reduced (14.0f, 0.0f).withY (barY - 18.0f).withHeight (12.0f), juce::Justification::centredLeft, false);
+    g.setColour (L::mauve().withAlpha (0.9f));
+    g.drawText ("DUCK", r.reduced (14.0f, 0.0f).withY (barY - 18.0f).withHeight (12.0f), juce::Justification::centredRight, false);
+
+    g.restoreState();
+    g.setColour (L::edge().withAlpha (0.8f));
+    g.strokePath (shape, juce::PathStrokeType (0.6f));
+}
+
+//==============================================================================
+// Façade
+namespace
+{
+    juce::StringArray choicesOf (juce::RangedAudioParameter* p)
+    {
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p)) return c->choices;
+        return {};
+    }
+}
+
+using Id = PhogAudioProcessor::Id;
+
+PhogFacade::PhogFacade (PhogAudioProcessor& p)
+    : audioProcessor (p), nebula (p, lookAndFeel),
+      presetBar (p.presets, [this] (float h, bool b, float t) { return lookAndFeel.font (h, b, t); })
+{
+    setLookAndFeel (&lookAndFeel);
+    setSize (width, height);
+
+    // En-tête
+    choiceSwitch (modeSwitch, Id::mode, { "TUNED", "DRONE", "UNTUNED" }, { 360, 18, 330, 28 });
+    addAndMakeVisible (presetBar);
+    presetBar.setBounds (width - 14 - phragma::PresetBar::idealWidth - 40, 16, phragma::PresetBar::idealWidth + 40, 28);
+    presetBar.attachSavePanelTo (*this);
+
+    // Écran + macros
+    nebula.setBounds (16, 68, 600, 200);
+    addAndMakeVisible (nebula);
+    macroPanel = { 628.0f, 68.0f, 556.0f, 200.0f };
+    {
+        const char* ids[] = { Id::tension, Id::tone, Id::space, Id::evoDepth };
+        const char* names[] = { "TENSION", "TONE", "SPACE", "EVOLUTION" };
+        for (int i = 0; i < 4; ++i)
+            knob (ids[i], { 628 + 14 + i * 134, 68 + 30, 126, 160 }, names[i], true, i == 1);
+    }
+
+    // NAPPE
+    padPanel = { 16.0f, 280.0f, 790.0f, 230.0f };
+    choiceSwitch (engineSwitch, Id::engine, { "WAVE", "NOISE" }, { 16 + 70, 284, 150, 22 });
+    dice (PhogAudioProcessor::Dice::pad, padPanel, "dicePad");
+    {
+        const char* ids[] = { Id::position, Id::unison, Id::detune, Id::width, Id::drift, Id::octave, Id::focus };
+        const char* names[] = { "POSITION", "UNISON", "DETUNE", "WIDTH", "DRIFT", "OCTAVE", "FOCUS" };
+        for (int i = 0; i < 7; ++i)
+            knob (ids[i], { 16 + 12 + i * 110, 280 + 34, 104, 88 }, names[i], false, i == 5);
+        const char* ids2[] = { Id::cutoff, Id::resonance, Id::padLevel, Id::attack, Id::decay, Id::sustain, Id::release };
+        const char* names2[] = { "CUTOFF", "RESONANCE", "LEVEL", "ATTACK", "DECAY", "SUSTAIN", "RELEASE" };
+        for (int i = 0; i < 7; ++i)
+            knob (ids2[i], { 16 + 12 + i * 110, 280 + 130, 104, 88 }, names2[i]);
+    }
+
+    // AIR
+    airPanel = { 818.0f, 280.0f, 366.0f, 108.0f };
+    {
+        const char* ids[] = { Id::airLevel, Id::airColor, Id::airMotion };
+        const char* names[] = { "LEVEL", "COLOR", "MOTION" };
+        for (int i = 0; i < 3; ++i)
+            knob (ids[i], { 818 + 22 + i * 114, 280 + 26, 100, 78 }, names[i]);
+    }
+
+    // ÉVOLUTION
+    evoPanel = { 818.0f, 402.0f, 366.0f, 108.0f };
+    choiceSwitch (evoShapeSwitch, Id::evoShape, { "WANDER", "CYCLE" }, { 818 + 366 - 14 - 160, 406, 160, 22 });
+    toggle (Id::evoSync, "SYNC", { 818 + 14, 402 + 44, 64, 26 });
+    choiceMenu (evoBarsMenu, Id::evoBars, { 818 + 86, 402 + 44, 100, 26 });
+    knob (Id::evoSeconds, { 818 + 200, 402 + 28, 100, 78 }, "TIME");
+
+    // ÉPICES
+    spicePanel = { 16.0f, 522.0f, 1168.0f, 132.0f };
+    toggle (Id::spiceOn, "ON", { 16 + 84, 526, 50, 22 });
+    dice (PhogAudioProcessor::Dice::spices, spicePanel, "diceSpices");
+    choiceSwitch (spiceTypeSwitch, Id::spiceType, { "PING", "PLUCK", "DUST", "MIX" }, { 16 + 14, 522 + 44, 310, 28 });
+    toggle (Id::spiceSync, "SYNC", { 16 + 14, 522 + 84, 72, 28 });
+    {
+        const char* ids[] = { Id::spiceDensity, Id::spiceBlur, Id::spiceRange, Id::spiceDecay, Id::spiceTone, Id::spiceSpread, Id::spiceSpace, Id::spiceLevel };
+        const char* names[] = { "DENSITY", "BLUR", "RANGE", "DECAY", "TONE", "SPREAD", "SPACE", "LEVEL" };
+        for (int i = 0; i < 8; ++i)
+            knob (ids[i], { 16 + 350 + i * 102, 522 + 30, 98, 94 }, names[i]);
+    }
+
+    // ESPACE
+    spacePanel = { 16.0f, 666.0f, 470.0f, 118.0f };
+    dice (PhogAudioProcessor::Dice::space, spacePanel, "diceSpace");
+    {
+        const char* ids[] = { Id::size, Id::damp, Id::chorus, Id::tape };
+        const char* names[] = { "SIZE", "DAMP", "CHORUS", "TAPE" };
+        for (int i = 0; i < 4; ++i)
+            knob (ids[i], { 16 + 22 + i * 110, 666 + 28, 100, 84 }, names[i]);
+    }
+
+    // PSY
+    psyPanel = { 498.0f, 666.0f, 560.0f, 118.0f };
+    choiceSwitch (duckSwitch, Id::duckMode, { "OFF", "STEPS", "SIDECHAIN" }, { 498 + 14, 666 + 36, 246, 26 });
+    choiceMenu (duckRateMenu, Id::duckRate, { 498 + 14, 666 + 72, 70, 26 });
+    toggle (Id::lowCut, "LOW CUT", { 498 + 92, 666 + 72, 100, 26 });
+    {
+        const char* ids[] = { Id::duckAmount, Id::duckRelease, Id::lowCutHz };
+        const char* names[] = { "DUCK", "RELEASE", "LOW CUT" };
+        for (int i = 0; i < 3; ++i)
+            knob (ids[i], { 498 + 270 + i * 96, 666 + 28, 90, 84 }, names[i]);
+    }
+
+    // SORTIE
+    outPanel = { 1070.0f, 666.0f, 114.0f, 118.0f };
+    knob (Id::gain, { 1070 + 6, 666 + 28, 70, 84 }, "OUTPUT", false, true);
+    meter = { 1070.0f + 84.0f, 666.0f + 32.0f, 14.0f, 76.0f };
+
+    updateEnablement();
+    startTimerHz (20);
+}
+
+PhogFacade::~PhogFacade()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+juce::Slider& PhogFacade::knob (const juce::String& id, juce::Rectangle<int> area, const juce::String& name, bool big, bool bipolar)
+{
+    auto* s = sliders.add (new juce::Slider());
+    s->setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    s->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    s->setName (name);
+    s->setComponentID (id);
+    if (big) s->getProperties().set ("big", true);
+    if (bipolar) s->getProperties().set ("bipolar", true);
+    s->setBounds (area);
+    addAndMakeVisible (s);
+    sliderAttachments.push_back (std::make_unique<APVTS::SliderAttachment> (audioProcessor.apvts, id, *s));
+    s->setDoubleClickReturnValue (true, (double) audioProcessor.apvts.getParameter (id)->convertFrom0to1 (audioProcessor.apvts.getParameter (id)->getDefaultValue()));
+    return *s;
+}
+
+juce::TextButton& PhogFacade::toggle (const juce::String& id, const juce::String& text, juce::Rectangle<int> area)
+{
+    auto* b = buttons.add (new juce::TextButton (text));
+    b->setClickingTogglesState (true);
+    b->setComponentID (id);
+    b->setBounds (area);
+    addAndMakeVisible (b);
+    buttonAttachments.push_back (std::make_unique<APVTS::ButtonAttachment> (audioProcessor.apvts, id, *b));
+    b->onStateChange = [this] { updateEnablement(); };
+    return *b;
+}
+
+void PhogFacade::choiceSwitch (ChoiceSwitch& sw, const juce::String& id, const juce::StringArray& texts, juce::Rectangle<int> area)
+{
+    auto* param = audioProcessor.apvts.getParameter (id);
+    const int n = texts.size();
+    const int w = area.getWidth() / n;
+    for (int i = 0; i < n; ++i)
+    {
+        auto* b = sw.buttons.add (new juce::TextButton (texts[i]));
+        b->setBounds (area.getX() + i * w, area.getY(), w - 2, area.getHeight());
+        b->setComponentID (id + "_" + juce::String (i));
+        b->onClick = [&sw, i] { if (sw.attachment) sw.attachment->setValueAsCompleteGesture ((float) i); };
+        addAndMakeVisible (b);
+    }
+    sw.attachment = std::make_unique<juce::ParameterAttachment> (*param, [this, &sw] (float v)
+    {
+        const int idx = juce::roundToInt (v);
+        for (int i = 0; i < sw.buttons.size(); ++i)
+            sw.buttons[i]->setToggleState (i == idx, juce::dontSendNotification);
+        updateEnablement();
+    });
+    sw.attachment->sendInitialUpdate();
+}
+
+void PhogFacade::choiceMenu (ChoiceMenu& m, const juce::String& id, juce::Rectangle<int> area)
+{
+    auto* param = audioProcessor.apvts.getParameter (id);
+    m.button.setBounds (area);
+    m.button.setComponentID (id);
+    addAndMakeVisible (m.button);
+    m.button.onClick = [&m, param]
+    {
+        juce::PopupMenu menu;
+        const auto items = choicesOf (param);
+        const int current = juce::roundToInt (param->convertFrom0to1 (param->getValue()));
+        for (int i = 0; i < items.size(); ++i)
+            menu.addItem (i + 1, items[i], true, i == current);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&m.button), [&m] (int r)
+        {
+            if (r > 0 && m.attachment) m.attachment->setValueAsCompleteGesture ((float) (r - 1));
+        });
+    };
+    m.attachment = std::make_unique<juce::ParameterAttachment> (*param, [&m, param] (float v)
+    {
+        m.button.setButtonText (choicesOf (param)[juce::roundToInt (v)]);
+    });
+    m.attachment->sendInitialUpdate();
+}
+
+juce::TextButton& PhogFacade::dice (PhogAudioProcessor::Dice which, juce::Rectangle<float> panel, const juce::String& componentId)
+{
+    auto* b = buttons.add (new juce::TextButton ("DICE"));
+    b->setComponentID (componentId);
+    b->setTooltip ("Random settings for this section");
+    b->setBounds ((int) panel.getRight() - 14 - 56, (int) panel.getY() + 4, 56, 22);
+    b->getProperties().set ("colour", (juce::int64) PhogLookAndFeel::lilac().getARGB());
+    b->onClick = [this, which] { audioProcessor.roll (which); };
+    addAndMakeVisible (b);
+    return *b;
+}
+
+void PhogFacade::updateEnablement()
+{
+    auto setEnabled = [this] (const juce::String& id, bool on)
+    {
+        if (auto* c = findControl (id)) c->setEnabled (on);
+    };
+    const bool noise = audioProcessor.getParam (Id::engine) > 0.5f;
+    setEnabled (Id::focus, noise);
+    setEnabled (Id::unison, ! noise);
+    setEnabled (Id::detune, ! noise);
+    const bool sync = audioProcessor.getParam (Id::evoSync) > 0.5f;
+    setEnabled (Id::evoBars, sync);
+    setEnabled (Id::evoSeconds, ! sync);
+    const int duck = juce::roundToInt (audioProcessor.getParam (Id::duckMode));
+    setEnabled (Id::duckAmount, duck != 0);
+    setEnabled (Id::duckRelease, duck != 0);
+    setEnabled (Id::duckRate, duck == 1);
+    setEnabled (Id::lowCutHz, audioProcessor.getParam (Id::lowCut) > 0.5f);
+    const bool spices = audioProcessor.getParam (Id::spiceOn) > 0.5f;
+    for (auto* id : { Id::spiceDensity, Id::spiceBlur, Id::spiceRange, Id::spiceDecay, Id::spiceTone, Id::spiceSpread, Id::spiceSpace, Id::spiceLevel, Id::spiceSync })
+        setEnabled (id, spices);
+    for (auto* b : spiceTypeSwitch.buttons) b->setEnabled (spices);
+}
+
+void PhogFacade::timerCallback()
+{
+    const float peak = audioProcessor.takeOutputPeak();
+    const float db = peak > 1.0e-5f ? 20.0f * std::log10 (peak) : -60.0f;
+    outLevel = db > outLevel ? db : outLevel - 1.5f;
+    updateEnablement();
+    repaint (meter.toNearestInt().expanded (2));
+}
+
+void PhogFacade::paint (juce::Graphics& g)
+{
+    g.fillAll (L::ground());
+    // halo léger en haut
+    g.setGradientFill (juce::ColourGradient (L::mauve().withAlpha (0.10f), (float) width * 0.5f, 0.0f, L::mauve().withAlpha (0.0f), (float) width * 0.5f, 320.0f, false));
+    g.fillRect (0, 0, width, 320);
+
+    // titre
+    g.setFont (lookAndFeel.font (28.0f, true, 0.32f));
+    g.setGradientFill (juce::ColourGradient (L::accent(), 24.0f, 0.0f, L::lilac(), 150.0f, 0.0f, false));
+    g.drawText ("PHOG", 24, 12, 160, 34, juce::Justification::centredLeft, false);
+    g.setFont (lookAndFeel.font (9.5f, true, 0.24f));
+    g.setColour (L::dim());
+    g.drawText ("ATMOS & PAD SYNTH  /  PHRAGMA", 26, 44, 300, 14, juce::Justification::centredLeft, false);
+
+    const auto titleFont = lookAndFeel.font (11.0f, true, 0.22f);
+    L::drawPanel (g, macroPanel, "MACROS", titleFont);
+    L::drawPanel (g, padPanel, "PAD", titleFont);
+    L::drawPanel (g, airPanel, "AIR", titleFont);
+    L::drawPanel (g, evoPanel, "EVOLUTION", titleFont);
+    L::drawPanel (g, spicePanel, "SPICES", titleFont);
+    L::drawPanel (g, spacePanel, "SPACE", titleFont);
+    L::drawPanel (g, psyPanel, "PSY", titleFont);
+    L::drawPanel (g, outPanel, "OUT", titleFont);
+
+    // séparateur filtre / enveloppe dans PAD
+    g.setColour (L::edge().withAlpha (0.45f));
+    g.fillRect (16.0f + 12.0f + 3.0f * 110.0f - 4.0f, 280.0f + 136.0f, 0.6f, 76.0f);
+
+    // vu-mètre
+    g.setColour (L::screen());
+    g.fillRect (meter);
+    const float lvl = juce::jlimit (0.0f, 1.0f, (outLevel + 60.0f) / 60.0f);
+    g.setGradientFill (juce::ColourGradient (L::accent(), 0.0f, meter.getBottom(), L::mauve(), 0.0f, meter.getY(), false));
+    if (outLevel > -0.5f) g.setColour (juce::Colour (0xffff5a6e));
+    g.fillRect (meter.withTop (meter.getBottom() - meter.getHeight() * lvl));
+    g.setColour (L::edge());
+    g.drawRect (meter, 0.6f);
+}
+
+juce::Component* PhogFacade::findControl (const juce::String& componentId)
+{
+    for (auto* child : getChildren())
+        if (child->getComponentID() == componentId)
+            return child;
+    return nullptr;
+}
+
+//==============================================================================
+PhogAudioProcessorEditor::PhogAudioProcessorEditor (PhogAudioProcessor& p)
+    : AudioProcessorEditor (&p), audioProcessor (p), facade (p)
+{
+    addAndMakeVisible (facade);
+
+    const int savedWidth = (int) audioProcessor.apvts.state.getProperty ("editorWidth", PhogFacade::width);
+
+    setResizable (true, true);
+    setResizeLimits (juce::roundToInt (PhogFacade::width * 0.6), juce::roundToInt (PhogFacade::height * 0.6),
+                     juce::roundToInt (PhogFacade::width * 1.5), juce::roundToInt (PhogFacade::height * 1.5));
+    getConstrainer()->setFixedAspectRatio ((double) PhogFacade::width / (double) PhogFacade::height);
+
+    facade.getPresetBar().getScale = [this] { return getUiScale(); };
+    facade.getPresetBar().setScale = [this] (float scale) { setUiScale (scale); };
+
+    const int shownWidth = juce::jlimit (juce::roundToInt (PhogFacade::width * 0.6), juce::roundToInt (PhogFacade::width * 1.5), savedWidth);
+    setSize (shownWidth, juce::roundToInt ((double) shownWidth * PhogFacade::height / PhogFacade::width));
+    sized = true;
+    resized();
+}
+
+PhogAudioProcessorEditor::~PhogAudioProcessorEditor() = default;
+
+void PhogAudioProcessorEditor::setUiScale (float scale)
+{
+    scale = juce::jlimit (0.6f, 1.5f, scale);
+    setSize (juce::roundToInt ((float) PhogFacade::width * scale), juce::roundToInt ((float) PhogFacade::height * scale));
+}
+
+void PhogAudioProcessorEditor::resized()
+{
+    facade.setTransform (juce::AffineTransform::scale (getUiScale()));
+    facade.getPresetBar().refresh();
+
+    if (sized)
+        audioProcessor.apvts.state.setProperty ("editorWidth", getWidth(), nullptr);
+}

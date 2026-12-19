@@ -1,0 +1,43 @@
+Phog by Phragma - installation
+==============================
+
+macOS (Apple Silicon et Intel, macOS 10.13 ou plus recent)
+----------------------------------------------------------
+1. Copie "Phog.vst3" dans :
+       ~/Library/Audio/Plug-Ins/VST3/
+2. Le plugin n'est pas notarise par Apple : dans l'app Terminal,
+       xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Phog.vst3
+3. Relance ton DAW et rescanne les plugins. Phog est un INSTRUMENT :
+   mets-le sur une piste MIDI.
+
+Windows (64 bits)
+-----------------
+1. Copie le DOSSIER "Phog.vst3" dans C:\Program Files\Common Files\VST3\
+2. Relance ton DAW et rescanne les plugins.
+
+
+Utilisation
+-----------
+MODE       TUNED : suit les notes. DRONE : les notes tiennent apres relachement,
+           le prochain accord remplace l'ancien. UNTUNED : matiere sans hauteur
+           nette (grappes d'oscillateurs, resonances inharmoniques).
+MACROS     TENSION : ajoute un intervalle de plus en plus dissonant
+           (5TH, 4TH, MIN 7TH, TRITONE, MIN 2ND). TONE : sombre / clair.
+           SPACE : quantite de reverb. EVOLUTION : profondeur de la modulation lente.
+PAD        WAVE : 8 formes (SINE > TRI > SAW > SQUARE > PULSE > ORGAN > GLASS > VOX),
+           POSITION glisse de l'une a l'autre. NOISE : bruit dans 4 resonateurs
+           accordes, FOCUS = finesse des resonances, POSITION = brillance.
+           12 voix, UNISON jusqu'a 7, DRIFT = instabilite analogique.
+SPICES     Petits evenements tant que des notes sont tenues : PING (FM metallique),
+           PLUCK (corde), DUST (craquements), MIX. DENSITY = evenements par mesure,
+           SYNC = cale sur la grille (BLUR = flou du placement), RANGE = octaves
+           au-dessus de la nappe, SPACE = envoi reverb propre aux epices.
+AIR        Souffle filtre qui suit la nappe.
+EVOLUTION  WANDER (marche aleatoire) ou CYCLE, sur 1 a 64 mesures (SYNC) ou en
+           secondes. Agit sur la POSITION, le filtre, la largeur et la densite des epices.
+SPACE      Reverb longue, chorus, TAPE (wow, flutter, legere saturation).
+PSY        DUCK : STEPS = creux sur chaque noire (ou croche) quand le DAW joue ;
+           SIDECHAIN = suit l'entree sidechain (a router dans le DAW).
+           LOW CUT : coupe-bas 24 dB/oct, allume par defaut (180 Hz).
+DICE       Tire des reglages au hasard pour la section (PAD, SPICES, SPACE).
+Double-clic sur un potard : valeur par defaut.
