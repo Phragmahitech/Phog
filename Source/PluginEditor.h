@@ -91,15 +91,23 @@ public:
     void fileDragExit (const juce::StringArray&) override              { dropping = false; repaint(); }
 
     std::function<void (const juce::String&)> onError;
+    /** Point en cours d'édition (0..7) et changement de sélection (clic sur un repère). */
+    std::function<int()> getSelected;
+    std::function<void (int)> onSelect;
 
 private:
     void timerCallback() override;
     void setPosFromX (float x);
+    int numPoints() const;
+    float xOf (float pos) const;
+    juce::Rectangle<float> plotArea() const;
 
     PhogAudioProcessor& processor;
     PhogLookAndFeel& lf;
     bool dropping = false, dragging = false;
-    float shownHead = -1.0f;
+    std::array<float, 8> shownHeads {};
+    int shownCount = 0;
+    int dragPoint = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GrainView)
 };
@@ -109,7 +117,7 @@ class PhogFacade final : public juce::Component,
                          private juce::Timer
 {
 public:
-    static constexpr int width = 1360, height = 900;
+    static constexpr int width = 1360, height = 970;
 
     explicit PhogFacade (PhogAudioProcessor&);
     ~PhogFacade() override;
@@ -144,9 +152,16 @@ private:
     PhogLookAndFeel lookAndFeel;
     Nebula nebula;
     GrainView grainView;
-    juce::TextButton loadButton { "LOAD" }, clearButton { "CLEAR" };
+    juce::TextButton loadButton { "LOAD" }, clearButton { "CLEAR" }, spreadButton { "SPREAD" };
     std::unique_ptr<juce::FileChooser> chooser;
     void chooseSample();
+
+    // Points du granulaire : sélecteur 1..8 et réglages du point choisi
+    juce::OwnedArray<juce::TextButton> pointButtons;
+    std::array<juce::Slider*, 4> pointKnobs {};
+    std::array<std::unique_ptr<APVTS::SliderAttachment>, 4> pointAttachments;
+    int selectedPoint = 0;
+    void selectPoint (int k);
 
     juce::OwnedArray<juce::Slider> sliders;
     juce::OwnedArray<juce::TextButton> buttons;

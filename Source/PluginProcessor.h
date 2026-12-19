@@ -40,6 +40,14 @@ public:
         static constexpr const char* grainPitch = "grainPitch";
         static constexpr const char* grainReverse = "grainReverse";
         static constexpr const char* freeze = "freeze";
+        static constexpr const char* grainOn = "grainOn";
+        static constexpr const char* grainLevel = "grainLevel";
+        static constexpr const char* grainPoints = "grainPoints";
+        /** Point k (0..7) : POSITION (le point 1 garde l'id « grainPos »), LEVEL, PITCH, PAN. */
+        static juce::String pointPos (int k)    { return k == 0 ? juce::String ("grainPos") : "grainPos" + juce::String (k + 1); }
+        static juce::String pointLevel (int k)  { return "pointLevel" + juce::String (k + 1); }
+        static juce::String pointTune (int k)   { return "pointTune" + juce::String (k + 1); }
+        static juce::String pointPan (int k)    { return "pointPan" + juce::String (k + 1); }
         // Macros
         static constexpr const char* tension = "tension";
         static constexpr const char* tone = "tone";
@@ -131,7 +139,7 @@ public:
 
     //==========================================================================
     /** Dés : NAPPE, ÉPICES, ESPACE (avec des limites raisonnables). */
-    enum class Dice { pad, spices, space };
+    enum class Dice { pad, spices, space, points };
     void roll (Dice which, juce::Random& rng);
     void roll (Dice which)                                  { juce::Random rng; roll (which, rng); }
 
@@ -155,6 +163,15 @@ public:
     const std::vector<float>& getPeaks() const noexcept     { return peaks; }
     int getSampleGeneration() const noexcept                { return sampleGeneration; }
     float grainPlayhead() const noexcept                    { return grainShown.load(); }
+    /** Têtes de lecture des points de la voix la plus récente ; renvoie leur nombre (0 : rien ne joue). */
+    int grainPlayheads (float* out) const noexcept
+    {
+        const int n = headsShown.load();
+        for (int k = 0; k < n; ++k) out[k] = heads[(size_t) k].load();
+        return n;
+    }
+    /** Répartit les points actifs régulièrement sur le sample. */
+    void spreadPoints();
     juce::AudioFormatManager& getFormats() noexcept         { return formats; }
 
     void setParam (const juce::String& id, float realValue);
@@ -188,6 +205,8 @@ private:
     std::vector<float> peaks;
     int sampleGeneration = 0;
     std::atomic<float> grainShown { -1.0f };
+    std::array<std::atomic<float>, 8> heads {};
+    std::atomic<int> headsShown { 0 };
     bool isPrepared = false;
 
     phog::Engine engine;

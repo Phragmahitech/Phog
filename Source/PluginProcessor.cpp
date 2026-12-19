@@ -63,20 +63,37 @@ namespace
                                { Id::damp, 0.15f }, { Id::space, 0.7f }, { Id::size, 0.9f } } },
             { "TENSION RISE", { { Id::position, 0.3f }, { Id::tension, 0.72f }, { Id::evoShape, 1 }, { Id::evoBars, 4 }, { Id::evoDepth, 0.85f },
                                 { Id::spiceType, 3 }, { Id::spiceDensity, 6 }, { Id::spiceVariety, 0.8f }, { Id::space, 0.5f } } },
-            // v2
-            { "GRAIN CLOUD", { { Id::engine, 2 }, { Id::grainScan, 0.15f }, { Id::grainSpray, 0.35f }, { Id::grainSize, 180 }, { Id::grainDensity, 30 },
-                               { Id::grainPitch, 0.2f }, { Id::spiceType, 8 }, { Id::spiceDensity, 4 }, { Id::spiceVariety, 0.6f }, { Id::space, 0.6f } } },
-            { "FROZEN TIME", { { Id::engine, 2 }, { Id::freeze, 1 }, { Id::grainPos, 0.42f }, { Id::grainSpray, 0.08f }, { Id::grainSize, 260 },
-                               { Id::grainDensity, 40 }, { Id::grainReverse, 0.3f }, { Id::evoDepth, 0.7f }, { Id::spiceOn, 0 }, { Id::space, 0.65f }, { Id::size, 0.85f } } },
-            { "SHIMMER GRAINS", { { Id::engine, 2 }, { Id::grainPitch, 0.75f }, { Id::grainSize, 220 }, { Id::grainDensity, 36 }, { Id::grainScan, 0.05f },
+            // v2 / v3 : GRAIN = OSC 3 (avec ou sans WAVE / NOISE)
+            { "GRAIN CLOUD", { { Id::engine, 2 }, { Id::grainOn, 1 }, { Id::grainLevel, 0 }, { Id::grainPoints, 3 }, { "grainPos", 0.15f }, { "grainPos2", 0.45f },
+                               { "grainPos3", 0.75f }, { "pointPan2", -0.6f }, { "pointPan3", 0.6f }, { Id::grainScan, 0.15f }, { Id::grainSpray, 0.35f },
+                               { Id::grainSize, 180 }, { Id::grainDensity, 20 }, { Id::grainPitch, 0.2f }, { Id::spiceType, 8 }, { Id::spiceDensity, 4 },
+                               { Id::spiceVariety, 0.6f }, { Id::space, 0.6f } } },
+            { "FROZEN TIME", { { Id::engine, 2 }, { Id::grainOn, 1 }, { Id::grainLevel, 0 }, { Id::freeze, 1 }, { Id::grainPoints, 2 }, { "grainPos", 0.42f },
+                               { "grainPos2", 0.61f }, { "pointTune2", -12 }, { "pointLevel2", 0.6f }, { Id::grainSpray, 0.08f }, { Id::grainSize, 260 },
+                               { Id::grainDensity, 30 }, { Id::grainReverse, 0.3f }, { Id::evoDepth, 0.7f }, { Id::spiceOn, 0 }, { Id::space, 0.65f }, { Id::size, 0.85f } } },
+            { "SHIMMER GRAINS", { { Id::engine, 2 }, { Id::grainOn, 1 }, { Id::grainLevel, -4 }, { Id::grainPoints, 4 }, { "grainPos", 0.2f }, { "grainPos2", 0.4f },
+                                  { "grainPos3", 0.6f }, { "grainPos4", 0.8f }, { "pointTune2", 12 }, { "pointTune3", 7 }, { "pointTune4", 19 },
+                                  { "pointLevel3", 0.7f }, { "pointLevel4", 0.45f }, { "pointPan2", -0.5f }, { "pointPan3", 0.5f },
+                                  { Id::grainPitch, 0.3f }, { Id::grainSize, 220 }, { Id::grainDensity, 18 }, { Id::grainScan, 0.05f },
                                   { Id::tone, 0.3f }, { Id::spiceType, 4 }, { Id::spiceDensity, 2 }, { Id::space, 0.8f }, { Id::size, 0.95f } } },
+            { "GRAIN CHORD", { { Id::position, 0.86f }, { Id::padLevel, -12 }, { Id::unison, 4 }, { Id::grainOn, 1 }, { Id::grainLevel, -2 }, { Id::grainPoints, 4 },
+                               { "grainPos", 0.25f }, { "grainPos2", 0.38f }, { "grainPos3", 0.52f }, { "grainPos4", 0.66f }, { "pointTune2", 3 },
+                               { "pointTune3", 7 }, { "pointTune4", 10 }, { "pointPan2", -0.4f }, { "pointPan3", 0.4f }, { "pointPan4", -0.2f },
+                               { Id::grainSize, 200 }, { Id::grainDensity, 16 }, { Id::freeze, 1 }, { Id::evoDepth, 0.5f }, { Id::spiceType, 4 },
+                               { Id::spiceDensity, 3 }, { Id::space, 0.7f } } },
+            { "SCATTER FIELD", { { Id::mode, 2 }, { Id::engine, 1 }, { Id::padLevel, -14 }, { Id::grainOn, 1 }, { Id::grainLevel, 0 }, { Id::grainPoints, 8 },
+                                 { "grainPos2", 0.12f }, { "grainPos3", 0.27f }, { "grainPos4", 0.41f }, { "grainPos5", 0.55f }, { "grainPos6", 0.68f },
+                                 { "grainPos7", 0.81f }, { "grainPos8", 0.93f }, { "pointPan2", -0.8f }, { "pointPan3", 0.8f }, { "pointPan4", -0.4f },
+                                 { "pointPan5", 0.4f }, { "pointPan6", -0.6f }, { "pointPan7", 0.6f }, { "pointTune5", -12 }, { "pointTune8", 12 },
+                                 { Id::grainSize, 70 }, { Id::grainDensity, 10 }, { Id::grainSpray, 0.4f }, { Id::grainReverse, 0.4f },
+                                 { Id::spiceType, 3 }, { Id::spiceVariety, 0.8f }, { Id::space, 0.6f } } },
             { "LASER RAIN", { { Id::position, 0.2f }, { Id::cutoff, 1800 }, { Id::spiceType, 5 }, { Id::spiceDensity, 14 }, { Id::spiceSweep, 12 },
                               { Id::spiceSweepTime, 140 }, { Id::spiceDelay, 0.55f }, { Id::spiceDelayFb, 0.6f }, { Id::spiceVariety, 0.7f }, { Id::spiceRange, 3 },
                               { Id::duckMode, 1 }, { Id::duckAmount, 0.5f } } },
             { "WATER CAVE", { { Id::engine, 1 }, { Id::focus, 0.7f }, { Id::position, 0.25f }, { Id::tone, -0.25f }, { Id::spiceType, 6 },
                               { Id::spiceDensity, 7 }, { Id::spiceSync, 0 }, { Id::spiceVariety, 0.5f }, { Id::spiceDelay, 0.4f }, { Id::spiceDelayTime, 4 },
                               { Id::space, 0.8f }, { Id::size, 0.9f } } },
-            { "BROKEN SIGNAL", { { Id::mode, 2 }, { Id::engine, 2 }, { Id::grainSize, 40 }, { Id::grainDensity, 70 }, { Id::grainSpray, 0.6f },
+            { "BROKEN SIGNAL", { { Id::mode, 2 }, { Id::engine, 2 }, { Id::grainOn, 1 }, { Id::grainLevel, 0 }, { Id::grainPoints, 5 }, { Id::grainSize, 40 }, { Id::grainDensity, 70 }, { Id::grainSpray, 0.6f },
                                  { Id::grainReverse, 0.5f }, { Id::spiceType, 7 }, { Id::spiceDensity, 16 }, { Id::spiceCrush, 0.7f }, { Id::spiceVariety, 0.9f },
                                  { Id::tape, 0.6f }, { Id::tone, -0.2f } } },
             { "BELL GARDEN", { { Id::position, 0.75f }, { Id::cutoff, 3000 }, { Id::spiceType, 4 }, { Id::spiceDensity, 5 }, { Id::spiceRatio, 2.76f },
@@ -139,7 +156,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhogAudioProcessor::createPa
     const phog::Params d;
     addChoice (Id::mode, "Mode", { "TUNED", "DRONE", "UNTUNED" }, 0);
 
-    addChoice (Id::engine, "Engine", { "WAVE", "NOISE", "GRAIN" }, 0);
+    addChoice (Id::engine, "Engine", { "WAVE", "NOISE", "OFF" }, 0);   // index 2 : GRAIN en v2, OFF en v3
     addFloat (Id::position, "Position", { 0.0f, 1.0f }, d.position, [] (float v)
     {
         const float f = v * 7.0f;
@@ -160,7 +177,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhogAudioProcessor::createPa
     addFloat (Id::sustain, "Sustain", { 0.0f, 1.0f }, d.sustain, pctText);
     addFloat (Id::release, "Release", skewed (10.0f, 20000.0f, 2500.0f), d.releaseMs, msText);
 
-    addFloat (Id::grainPos, "Grain Position", { 0.0f, 1.0f }, d.grainPos, pctText);
+    addBool (Id::grainOn, "Grain On", false);
+    addFloat (Id::grainLevel, "Grain Level", { -60.0f, 6.0f }, d.grainLevel, dbText);
+    addInt (Id::grainPoints, "Grain Points", 1, 8, 1, [] (int v) { return juce::String (v) + (v == 1 ? " POINT" : " POINTS"); });
+    for (int k = 0; k < 8; ++k)
+    {
+        const auto n = juce::String (k + 1);
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { Id::pointPos (k), 1 }, "Point " + n + " Position", NormalisableRange<float> (0.0f, 1.0f),
+                                                           k == 0 ? d.grainPos : d.pointPos[(size_t) k], attrs (pctText)));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { Id::pointLevel (k), 1 }, "Point " + n + " Level", NormalisableRange<float> (0.0f, 1.0f), 1.0f, attrs (pctText)));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { Id::pointTune (k), 1 }, "Point " + n + " Pitch", NormalisableRange<float> (-24.0f, 24.0f, 1.0f), 0.0f,
+                                                           attrs ([] (float v) { return (v > 0 ? "+" : "") + juce::String ((int) std::round (v)) + " st"; })));
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { Id::pointPan (k), 1 }, "Point " + n + " Pan", NormalisableRange<float> (-1.0f, 1.0f), 0.0f,
+                                                           attrs ([] (float v) { return std::abs (v) < 0.02f ? juce::String ("C") : juce::String (v < 0 ? "L" : "R") + juce::String ((int) std::round (std::abs (v) * 100.0f)); })));
+    }
     addFloat (Id::grainScan, "Grain Scan", { -1.0f, 1.0f }, d.grainScan, [] (float v)
     {
         if (std::abs (v) < 0.005f) return juce::String ("STOP");
@@ -169,7 +199,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhogAudioProcessor::createPa
     addFloat (Id::grainSpray, "Grain Spray", { 0.0f, 1.0f }, d.grainSpray, pctText);
     addFloat (Id::grainSize, "Grain Size", skewed (10.0f, 500.0f, 120.0f), d.grainSizeMs, msText);
     addFloat (Id::grainDensity, "Grain Density", skewed (2.0f, 120.0f, 24.0f), d.grainDensity, [] (float v) { return juce::String (v, v < 10 ? 1 : 0) + " /s"; });
-    addFloat (Id::grainPitch, "Grain Pitch", { 0.0f, 1.0f }, d.grainPitch, pctText);
+    addFloat (Id::grainPitch, "Grain Shimmer", { 0.0f, 1.0f }, d.grainPitch, pctText);
     addFloat (Id::grainReverse, "Grain Reverse", { 0.0f, 1.0f }, d.grainReverse, pctText);
     addBool (Id::freeze, "Freeze", false);
 
@@ -301,6 +331,16 @@ phog::Params PhogAudioProcessor::readParameters() const
     p.sustain = v (Id::sustain);
     p.releaseMs = v (Id::release);
     p.grainPos = v (Id::grainPos);
+    p.grainOn = v (Id::grainOn) > 0.5f;
+    p.grainLevel = v (Id::grainLevel) <= -59.5f ? -80.0f : v (Id::grainLevel);
+    p.grainPoints = i (Id::grainPoints);
+    for (int k = 0; k < 8; ++k)
+    {
+        p.pointPos[(size_t) k] = apvts.getRawParameterValue (Id::pointPos (k))->load();
+        p.pointLevel[(size_t) k] = apvts.getRawParameterValue (Id::pointLevel (k))->load();
+        p.pointTune[(size_t) k] = apvts.getRawParameterValue (Id::pointTune (k))->load();
+        p.pointPan[(size_t) k] = apvts.getRawParameterValue (Id::pointPan (k))->load();
+    }
     p.grainScan = v (Id::grainScan);
     p.grainSpray = v (Id::grainSpray);
     p.grainSizeMs = v (Id::grainSize);
@@ -427,6 +467,12 @@ void PhogAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     activityShown.store (engine.getActivity());
     duckShown.store (engine.getDuckGain());
     grainShown.store (engine.getGrainPlayhead());
+    {
+        float h[8] {};
+        const int nh = engine.getGrainPlayheads (h);
+        for (int k = 0; k < nh; ++k) heads[(size_t) k].store (h[k]);
+        headsShown.store (nh);
+    }
     blocksDone.fetch_add (1);
 }
 
@@ -481,6 +527,13 @@ int PhogAudioProcessor::matchingFactoryPreset() const
     return -1;
 }
 
+void PhogAudioProcessor::spreadPoints()
+{
+    const int n = juce::jlimit (1, 8, juce::roundToInt (getParam (Id::grainPoints)));
+    for (int k = 0; k < n; ++k)
+        setParam (Id::pointPos (k), n == 1 ? 0.5f : 0.06f + 0.88f * (float) k / (float) (n - 1));
+}
+
 void PhogAudioProcessor::roll (Dice which, juce::Random& rng)
 {
     auto uni = [&rng] (float lo, float hi) { return lo + rng.nextFloat() * (hi - lo); };
@@ -489,6 +542,7 @@ void PhogAudioProcessor::roll (Dice which, juce::Random& rng)
     {
         case Dice::pad:
             setParam (Id::engine, rng.nextFloat() < 0.7f ? 0.0f : 1.0f);
+            setParam (Id::grainOn, rng.nextFloat() < 0.35f ? 1.0f : 0.0f);
             setParam (Id::position, rng.nextFloat());
             setParam (Id::unison, (float) (2 + rng.nextInt (6)));
             setParam (Id::detune, uni (4.0f, 28.0f));
@@ -514,6 +568,19 @@ void PhogAudioProcessor::roll (Dice which, juce::Random& rng)
             setParam (Id::spiceSpread, uni (0.5f, 1.0f));
             setParam (Id::spiceSpace, uni (0.5f, 1.0f));
             break;
+        case Dice::points:
+        {
+            static const float tunes[] = { 0, 0, 0, 12, -12, 7, 5, 3, 19, -5 };
+            const int n = juce::jlimit (1, 8, juce::roundToInt (getParam (Id::grainPoints)));
+            for (int k = 0; k < n; ++k)
+            {
+                setParam (Id::pointPos (k), rng.nextFloat());
+                setParam (Id::pointTune (k), k == 0 ? 0.0f : tunes[rng.nextInt (10)]);
+                setParam (Id::pointPan (k), n == 1 ? 0.0f : uni (-0.8f, 0.8f));
+                setParam (Id::pointLevel (k), uni (0.5f, 1.0f));
+            }
+            break;
+        }
         case Dice::space:
             setParam (Id::space, uni (0.3f, 0.85f));
             setParam (Id::size, uni (0.4f, 1.0f));
@@ -543,6 +610,18 @@ void PhogAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     auto tree = juce::ValueTree::fromXml (*xml);
+    // v2 -> v3 : « GRAIN » (moteur 2) devient OSC 1 = OFF + OSC 3 GRAIN allumé
+    if (! tree.getChildWithProperty ("id", Id::grainOn).isValid())
+    {
+        const auto engineNode = tree.getChildWithProperty ("id", Id::engine);
+        if (engineNode.isValid() && (int) std::round ((double) engineNode.getProperty ("value")) == 2)
+        {
+            juce::ValueTree on ("PARAM");
+            on.setProperty ("id", Id::grainOn, nullptr);
+            on.setProperty ("value", 1.0, nullptr);
+            tree.appendChild (on, nullptr);
+        }
+    }
     const auto path = tree.getProperty ("samplePath").toString();
     const auto name = tree.getProperty ("sampleName").toString();
     apvts.replaceState (tree);

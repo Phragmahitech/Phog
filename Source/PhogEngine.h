@@ -237,7 +237,8 @@ struct Adsr
 
 //==============================================================================
 enum class PlayMode { tuned = 0, drone = 1, untuned = 2 };
-enum class PadEngine { wave = 0, noise = 1, grain = 2 };
+/** OSC 1 de la nappe. Index 2 : « GRAIN » en v2, « OFF » depuis la v3 (le granulaire est devenu l'OSC 3). */
+enum class PadEngine { wave = 0, noise = 1, off = 2 };
 /** Ordre fixe (les projets gardent l'index) : les types v2 viennent après MIX. */
 enum class SpiceType { ping = 0, pluck = 1, dust = 2, mix = 3, bell = 4, chirp = 5, drop = 6, glitch = 7, grain = 8 };
 enum class EvoShape { wander = 0, cycle = 1 };
@@ -348,8 +349,16 @@ struct Params
     float resonance = 0.15f;     // 0..1
     float attackMs = 1200.0f, decayMs = 2000.0f, sustain = 0.85f, releaseMs = 3500.0f;
 
-    // GRAIN (moteur de nappe)
-    float grainPos = 0.3f;       // 0..1 dans le sample
+    // GRAIN (OSC 3 de la nappe, en plus de WAVE / NOISE)
+    bool grainOn = false;
+    float grainLevel = -6.0f;    // dB
+    float grainPos = 0.3f;       // 0..1 dans le sample (point 1)
+    static constexpr int maxPoints = 8;
+    int grainPoints = 1;         // points de lecture actifs (1..8)
+    std::array<float, maxPoints> pointPos { 0.3f, 0.1f, 0.5f, 0.7f, 0.2f, 0.6f, 0.85f, 0.45f };
+    std::array<float, maxPoints> pointLevel { 1, 1, 1, 1, 1, 1, 1, 1 };
+    std::array<float, maxPoints> pointTune {};       // demi-tons
+    std::array<float, maxPoints> pointPan {};        // -1..1
     float grainScan = 0.1f;      // -1..1 (1 = vitesse réelle)
     float grainSpray = 0.15f;    // 0..1
     float grainSizeMs = 140.0f;
@@ -458,9 +467,10 @@ struct PadVoice
 
     // GRAIN
     struct Grain { bool active = false; double pos = 0.0; double inc = 1.0; int age = 0, len = 1; float panL = 0.7f, panR = 0.7f, phase = 0.0f, phaseInc = 1.0f; };
-    static constexpr int maxGrains = 48;
+    static constexpr int maxGrains = 64;
     std::array<Grain, maxGrains> grains {};
-    double playhead = 0.0;
+    std::array<double, Params::maxPoints> heads {};   // une tête de lecture par point
+    double playhead = 0.0;                            // (= tête du point 1, pour l'écran)
     float grainTimer = 0.0f, grainRate = 1.0f;
     int numGrains = 0;
 
@@ -624,6 +634,23 @@ public:
         rester vivant tant que le moteur peut le lire (voir le processeur). */
     void setSample (const Sample* sample) noexcept   { external.store (sample); }
     bool hasExternalSample() const noexcept          { return external.load() != nullptr; }
+    /** Têtes de lecture (0..1) de la voix la plus récente, pour l'écran. Renvoie le nombre de points (0 si aucune voix). */
+    int getGrainPlayheads (float* out) const noexcept
+    {
+        const PadVoice* best = nullptr;
+        for (auto& v : voices) if (v.active() && (best == nullptr || v.age > best->age)) best = &v;
+        const Sample* smp = current != nullptr ? current : &texture;
+        if (best == nullptr || smp->length() < 2) return 0;
+        const int n = std::clamp (params.grainPoints, 1, Params::maxPoints);
+        for (int k = 0; k < n; ++k)
+        {
+            double ph = std::fmod (best->heads[(size_t) k], (double) smp->length());
+            if (ph < 0) ph += smp->length();
+            out[k] = (float) (ph / smp->length());
+        }
+        return n;
+    }
+
     /** Position de lecture du granulaire (0..1) de la voix la plus récente, pour l'écran ; -1 si aucune. */
     float getGrainPlayhead() const noexcept
     {
@@ -658,6 +685,7 @@ public:
         for (auto& v : voices) { v.env = Adsr(); v.note = -1; v.held = v.released = false; v.filterL.reset(); v.filterR.reset(); }
         for (auto& s : spices) s.active = false;
         for (auto& v : voices) v.numGrains = 0;
+        liveGrains = 0;
         std::fill (delayL.begin(), delayL.end(), 0.0f);
         std::fill (delayR.begin(), delayR.end(), 0.0f);
         delayPos = 0; delayDampL.z = delayDampR.z = 0.0f; crushHoldL = crushHoldR = 0.0f; crushCount = 0;
@@ -797,8 +825,11 @@ private:
         {
             const Sample* smp = external.load();
             if (smp == nullptr || smp->length() < 2) smp = &texture;
-            v.playhead = (double) modGrainPos * smp->length();
+            for (int k = 0; k < Params::maxPoints; ++k)
+                v.heads[(size_t) k] = (double) modPointPos[(size_t) k] * smp->length();
+            v.playhead = v.heads[0];
             v.grainTimer = 0.0f;
+            liveGrains -= v.numGrains;
             v.numGrains = 0;
         }
         v.env.set (params.attackMs, params.decayMs, params.sustain, params.releaseMs, sr);
@@ -873,6 +904,19 @@ private:
         // Paramètres dépendants de l'ÉVOLUTION et des macros
         const float e = evoValue * params.evoDepth;
         modGrainPos = clampf (params.grainPos + 0.25f * e, 0.0f, 1.0f);
+        {
+            numPoints = std::clamp (params.grainPoints, 1, Params::maxPoints);
+            float total = 0.0f;
+            for (int k = 0; k < Params::maxPoints; ++k)
+            {
+                const float base = k == 0 ? params.grainPos : params.pointPos[(size_t) k];
+                modPointPos[(size_t) k] = clampf (base + 0.25f * e, 0.0f, 1.0f);
+                const float lvl = k < numPoints ? clampf (params.pointLevel[(size_t) k], 0.0f, 1.0f) : 0.0f;
+                total += lvl;
+                pointCdf[(size_t) k] = total;
+            }
+            pointTotal = total;
+        }
         modPosition = clampf (params.position + 0.35f * e, 0.0f, 1.0f);
         modCutoff = clampf (params.cutoff * std::exp2 (2.0f * e + 1.5f * params.tone), 40.0f, 20000.0f);
         modWidth = clampf (params.width * (1.0f + 0.4f * e), 0.0f, 1.0f);
@@ -992,7 +1036,7 @@ private:
         std::array<float, blockSize> padL {}, padR {}, spL {}, spR {};
 
         // NAPPE
-        const float padGain = dbToGain (params.padLevel) * 0.5f;
+        const float padGain = 0.5f;
         float maxEnv = 0.0f;
         for (auto& v : voices)
         {
@@ -1120,16 +1164,21 @@ private:
     void renderVoice (PadVoice& v, float* L, float* R, int n, float gain)
     {
         const bool noise = params.engine == PadEngine::noise;
-        const bool grain = params.engine == PadEngine::grain;
+        const bool grain = params.grainOn;
+        const bool osc1 = params.engine != PadEngine::off;
         const float g = gain * v.velocity;
+        const float osc1Gain = dbToGain (params.padLevel);
+        const float grainMix = dbToGain (params.grainLevel);
 
         // GRAIN : réglages du bloc
         const Sample& smp = *current;
         const int smpLen = std::max (2, smp.length());
         const double srRatio = smp.sampleRate / (double) sr;
         const float grainLen = std::max (0.005f, params.grainSizeMs * 0.001f) * sr;
-        const float interval = sr / std::max (1.0f, params.grainDensity);
-        const float overlap = std::max (1.0f, params.grainDensity * params.grainSizeMs * 0.001f);
+        // DENSITY est par point : le total grandit avec le nombre de points, le niveau reste constant
+        const float activePoints = std::max (1.0f, pointTotal);
+        const float interval = sr / std::max (1.0f, params.grainDensity * activePoints);
+        const float overlap = std::max (1.0f, std::min ((float) PadVoice::maxGrains, params.grainDensity * activePoints * params.grainSizeMs * 0.001f));
         const float grainGain = 3.6f / std::sqrt (overlap);
         const double sprayFrames = std::min ((double) smpLen * 0.5, (double) params.grainSpray * 2.0 * smp.sampleRate);
         const double scanStep = params.freeze ? 0.0 : (double) params.grainScan * srRatio;
@@ -1139,25 +1188,31 @@ private:
         for (int i = 0; i < n; ++i)
         {
             const float env = v.env.next();
-            float sl = 0.0f, sr_ = 0.0f;
+            float sl = 0.0f, sr_ = 0.0f, gl = 0.0f, grr = 0.0f;
             if (grain)
             {
                 if (params.freeze)
-                    v.playhead = (double) modGrainPos * smpLen;
+                    for (int k = 0; k < numPoints; ++k) v.heads[(size_t) k] = (double) modPointPos[(size_t) k] * smpLen;
                 else
-                    v.playhead += scanStep;
+                    for (int k = 0; k < numPoints; ++k) v.heads[(size_t) k] += scanStep;
+                v.playhead = v.heads[0];
 
                 v.grainTimer -= 1.0f;
-                if (v.grainTimer <= 0.0f)
+                if (v.grainTimer <= 0.0f && pointTotal > 1.0e-4f)
                 {
+                    // point tiré au sort, au prorata de son LEVEL
+                    const float pick = rng.uni() * pointTotal;
+                    int pt = 0;
+                    while (pt < numPoints - 1 && pick > pointCdf[(size_t) pt]) ++pt;
                     v.grainTimer += interval * (0.6f + 0.8f * rng.uni());
-                    if (v.numGrains < PadVoice::maxGrains)
+                    if (v.numGrains < PadVoice::maxGrains && liveGrains < maxLiveGrains)
                         {
                             auto& gr = v.grains[(size_t) v.numGrains++];
+                            ++liveGrains;
                             gr.active = true;
                             gr.age = 0;
                             gr.len = std::max (16, (int) (grainLen * (0.75f + 0.5f * rng.uni())));
-                            float semis = (params.detune * 0.6f * rng.bi()) / 100.0f;
+                            float semis = (params.detune * 0.6f * rng.bi()) / 100.0f + params.pointTune[(size_t) pt];
                             if (rng.uni() < params.grainPitch)
                             {
                                 static const float jumps[] = { 12.0f, -12.0f, 7.0f, 19.0f, 24.0f };
@@ -1165,13 +1220,14 @@ private:
                             }
                             if (untuned) semis += 7.0f * rng.bi() * params.drift;
                             gr.inc = (double) v.grainRate * srRatio * (double) std::exp2 (semis / 12.0f);
-                            gr.pos = v.playhead + sprayFrames * (double) rng.bi();
+                            gr.pos = v.heads[(size_t) pt] + sprayFrames * (double) rng.bi();
                             if (rng.uni() < params.grainReverse)
                             {
                                 gr.pos += gr.inc * gr.len;
                                 gr.inc = -gr.inc;
                             }
-                            const float pan = rng.bi() * modWidth;
+                            const float pp = clampf (params.pointPan[(size_t) pt], -1.0f, 1.0f);
+                            const float pan = clampf (pp + rng.bi() * modWidth * (1.0f - 0.6f * std::abs (pp)), -1.0f, 1.0f);
                             gr.panL = std::cos ((pan + 1.0f) * pi * 0.25f);
                             gr.panR = std::sin ((pan + 1.0f) * pi * 0.25f);
                             gr.phase = 0.0f;
@@ -1186,17 +1242,21 @@ private:
                     gr.phase += gr.phaseInc;
                     const float a = smp.read (smp.L, gr.pos) * w;
                     const float b = stereo ? smp.read (smp.R, gr.pos) * w : a;
-                    sl += (a * 0.8f + b * 0.2f) * gr.panL;
-                    sr_ += (b * 0.8f + a * 0.2f) * gr.panR;
+                    gl += (a * 0.8f + b * 0.2f) * gr.panL;
+                    grr += (b * 0.8f + a * 0.2f) * gr.panR;
                     gr.pos += gr.inc;
                     if (++gr.age >= gr.len)
+                    {
                         gr = v.grains[(size_t) --v.numGrains];      // retire en échangeant avec le dernier
+                        --liveGrains;
+                    }
                     else
                         ++k;
                 }
-                sl *= grainGain; sr_ *= grainGain;
+                gl *= grainGain * grainMix; grr *= grainGain * grainMix;
             }
-            else if (! noise)
+
+            if (osc1 && ! noise)
             {
                 for (int o = 0; o < v.numOsc; ++o)
                 {
@@ -1209,7 +1269,7 @@ private:
                 }
                 sl *= v.oscGain; sr_ *= v.oscGain;
             }
-            else
+            else if (osc1)
             {
                 const float nl = rng.bi(), nr = rng.bi();
                 const float nc = (nl + nr) * 0.5f;
@@ -1223,7 +1283,7 @@ private:
                 }
             }
 
-            if (v.numT > 0)
+            if (v.numT > 0 && osc1)
             {
                 float t = 0.0f;
                 for (int o = 0; o < v.numT; ++o)
@@ -1237,13 +1297,19 @@ private:
                 sl += t * 0.75f; sr_ += t * 0.75f;
             }
 
+            sl = sl * osc1Gain + gl;
+            sr_ = sr_ * osc1Gain + grr;
             v.filterL.process (sl);
             v.filterR.process (sr_);
             L[i] += v.filterL.lp * env * g;
             R[i] += v.filterR.lp * env * g;
         }
         if (! v.env.active())
+        {
             v.note = -1;
+            liveGrains -= v.numGrains;           // la voix s'est tue : ses grains aussi
+            v.numGrains = 0;
+        }
     }
 
     //--------------------------------------------------------------------------
@@ -1449,7 +1515,15 @@ private:
                 const float semis = params.mode == PlayMode::untuned ? 12.0f * rng.bi() : note - 60.0f;
                 sp.gInc = (double) std::exp2 (semis / 12.0f) * srRatio;
                 if (rng.uni() < 0.3f * (0.3f + var)) sp.gInc = -sp.gInc;
-                sp.gPos = (double) rng.uni() * std::max (2, smp.length());
+                if (params.grainOn)
+                {
+                    // épice GRAIN : autour d'un des points de la nappe
+                    const int pt = rng.range (numPoints);
+                    sp.gPos = (double) modPointPos[(size_t) pt] * smp.length() + (double) rng.bi() * 0.25 * smp.sampleRate;
+                    sp.gInc *= (double) std::exp2 (params.pointTune[(size_t) pt] / 12.0f);
+                }
+                else
+                    sp.gPos = (double) rng.uni() * std::max (2, smp.length());
                 sp.gLen = std::max (64, (int) (clampf (decay * 0.5f, 0.015f, 0.5f) * sr));
                 sp.gAge = 0;
                 sp.ampCoef = 1.0f;
@@ -1629,6 +1703,12 @@ private:
     static constexpr int hannSize = 1024;
     std::array<float, hannSize + 1> hann {};
     float modGrainPos = 0.3f;
+    std::array<float, Params::maxPoints> modPointPos {}, pointCdf {};
+    float pointTotal = 1.0f;
+    int numPoints = 1;
+    /** Budget CPU : grains actifs, toutes voix confondues. */
+    static constexpr int maxLiveGrains = 192;
+    int liveGrains = 0;
     std::vector<float> delayL, delayR;
     int delayPos = 0, crushCount = 0;
     OnePole delayDampL, delayDampR;

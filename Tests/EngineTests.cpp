@@ -312,7 +312,7 @@ int main (int argc, char** argv)
 
     // 8c. GRAIN (nappe) : texture intégrée, accord, FREEZE, sample externe
     {
-        Params q = p; q.engine = PadEngine::grain;
+        Params q = p; q.engine = PadEngine::off; q.grainOn = true;
         auto r = render (q, chord (0, 3 * S, { 48, 55, 60 }), 4.0);
         std::printf ("GRAIN texture : RMS %.1f dBFS crête %.2f\n", 20 * std::log10 (r.rms (S, 3 * S) + 1e-12), r.peak());
         CHECK (r.finite() && r.rms (S, 3 * S) > 0.02 && r.peak() < 0.99f, "GRAIN sur la texture intégrée");
@@ -345,6 +345,51 @@ int main (int argc, char** argv)
         render (f, chord (0, 3 * S, { 48 }), 3.0, sr, false, 512, [&] (Engine& en, int b) { if (b == 20) h0 = en.getGrainPlayhead(); if (b == 200) h1 = en.getGrainPlayhead(); });
         CHECK (std::abs (h0 - h1) > 0.1f, "SCAN avance dans le sample");
 
+        // v3 : plusieurs points ; chacun avec sa hauteur -> énergie à chaque hauteur
+        {
+            Params m = g; m.grainPoints = 3; m.grainPos = 0.2f; m.pointPos[1] = 0.5f; m.pointPos[2] = 0.8f;
+            m.pointTune[1] = 7.0f; m.pointTune[2] = 12.0f; m.evoDepth = 0;
+            Engine e3; e3.prepare (sr, 512); e3.setParams (m); e3.setSample (&sine);
+            Render r3; r3.L.assign ((size_t) (3 * S), 0.0f); r3.R = r3.L;
+            int heads = 0; float hp[8] {};
+            for (int pos = 0; pos < 3 * S; pos += 512)
+            {
+                std::vector<MidiEvent> mm; if (pos == 0) mm = ev;
+                e3.process (r3.L.data() + pos, r3.R.data() + pos, std::min (512, 3 * S - pos), mm, Transport());
+                if (pos >= S && heads == 0) heads = e3.getGrainPlayheads (hp);
+            }
+            const double e440 = bandEnergy (r3.L, S, 2 * S, 440.0, sr), e659 = bandEnergy (r3.L, S, 2 * S, 659.26, sr), e880 = bandEnergy (r3.L, S, 2 * S, 880.0, sr);
+            const double gap = bandEnergy (r3.L, S, 2 * S, 550.0, sr);
+            std::printf ("3 points (0, +7, +12) : 440 %.2e / 659 %.2e / 880 %.2e / entre %.2e\n", e440, e659, e880, gap);
+            CHECK (e440 > gap * 10 && e659 > gap * 10 && e880 > gap * 10, "3 points : trois hauteurs");
+            std::printf ("têtes : %d -> %.3f %.3f %.3f\n", heads, hp[0], hp[1], hp[2]);
+            CHECK (heads == 3 && std::abs (hp[1] - hp[0] - 0.3f) < 0.05f, "3 têtes de lecture, aux bons écarts");
+            // un point à LEVEL 0 se tait
+            m.pointLevel[1] = 0.0f;
+            Engine e4; e4.prepare (sr, 512); e4.setParams (m); e4.setSample (&sine);
+            Render r4; r4.L.assign ((size_t) (3 * S), 0.0f); r4.R = r4.L;
+            for (int pos = 0; pos < 3 * S; pos += 512) { std::vector<MidiEvent> mm; if (pos == 0) mm = ev; e4.process (r4.L.data() + pos, r4.R.data() + pos, std::min (512, 3 * S - pos), mm, Transport()); }
+            CHECK (bandEnergy (r4.L, S, 2 * S, 659.26, sr) < e659 * 0.05, "LEVEL 0 : le point se tait");
+            // le niveau total reste du même ordre avec 1 ou 8 points
+            Params one = q; Params eight = q; eight.grainPoints = 8;
+            const double r1 = render (one, chord (0, 3 * S, { 48 }), 3.0).rms (S, 3 * S), r8 = render (eight, chord (0, 3 * S, { 48 }), 3.0).rms (S, 3 * S);
+            std::printf ("niveau : 1 point %.1f dBFS, 8 points %.1f dBFS\n", 20 * std::log10 (r1), 20 * std::log10 (r8));
+            CHECK (std::abs (20 * std::log10 (r8 / r1)) < 6.0, "1 ou 8 points : niveau comparable");
+        }
+
+        // v3 : OSC 3 en couche, avec WAVE
+        {
+            Params w = p; w.lowCut = false; w.unison = 1; w.detune = 0; w.drift = 0; w.position = 0.0f; w.space = 0; w.chorus = 0; w.tape = 0;
+            w.grainOn = true; w.evoDepth = 0;
+            Engine e5; e5.prepare (sr, 512); e5.setParams (w); e5.setSample (&sine);   // sinus 440, joué en C3 -> 440 ; WAVE sinus en A3 -> 220
+            Render r5; r5.L.assign ((size_t) (3 * S), 0.0f); r5.R = r5.L;
+            std::vector<MidiEvent> a3 = { on (0, 57) };
+            for (int pos = 0; pos < 3 * S; pos += 512) { std::vector<MidiEvent> mm; if (pos == 0) mm = a3; e5.process (r5.L.data() + pos, r5.R.data() + pos, std::min (512, 3 * S - pos), mm, Transport()); }
+            // A3 : WAVE à 220 Hz ; GRAIN rejoue le sinus 440 à 2^(-3/12) -> 370 Hz
+            const double wave = bandEnergy (r5.L, S, 2 * S, 220.0, sr), gr = bandEnergy (r5.L, S, 2 * S, 369.99, sr), gap = bandEnergy (r5.L, S, 2 * S, 300.0, sr);
+            CHECK (wave > gap * 20 && gr > gap * 10, "WAVE + GRAIN jouent ensemble");
+        }
+
         // réglages extrêmes du granulaire
         bool ok = true; float worst = 0; Rng rng (11);
         for (int k = 0; k < 30; ++k)
@@ -352,6 +397,8 @@ int main (int argc, char** argv)
             Params x = q; x.grainPos = rng.uni(); x.grainScan = rng.bi(); x.grainSpray = rng.uni(); x.grainSizeMs = 10 + rng.uni() * 490;
             x.grainDensity = 2 + rng.uni() * 118; x.grainPitch = rng.uni(); x.grainReverse = rng.uni(); x.freeze = rng.uni() < 0.3f;
             x.mode = (PlayMode) rng.range (3); x.octave = rng.range (5) - 2; x.unison = 1 + rng.range (7);
+            x.grainPoints = 1 + rng.range (8); x.engine = (PadEngine) rng.range (3);
+            for (int k = 0; k < 8; ++k) { x.pointPos[(size_t) k] = rng.uni(); x.pointLevel[(size_t) k] = rng.uni(); x.pointTune[(size_t) k] = rng.bi() * 24; x.pointPan[(size_t) k] = rng.bi(); }
             auto rx = render (x, chord (0, S, { 36 + rng.range (36), 60 + rng.range (20) }), 1.5, k % 2 ? 44100.0 : 96000.0, false, 1 + rng.range (900));
             ok &= rx.finite(); worst = std::max (worst, rx.peak());
         }
@@ -431,7 +478,8 @@ int main (int argc, char** argv)
             q.tension = rng.uni(); q.tone = rng.bi(); q.spiceType = (SpiceType) rng.range (4); q.spiceDensity = 0.25f + rng.uni() * 32;
             q.spiceSync = rng.uni() < 0.5f; q.spiceBlur = rng.uni(); q.spiceRange = rng.range (5); q.spiceDecayMs = 20 + rng.uni() * 3000;
             q.spiceTone = rng.uni(); q.spiceLevel = -30 + rng.uni() * 30;
-            q.spiceType = (SpiceType) rng.range (9); q.engine = (PadEngine) rng.range (3);
+            q.spiceType = (SpiceType) rng.range (9); q.engine = (PadEngine) rng.range (3); q.grainOn = rng.uni() < 0.5f; q.grainPoints = 1 + rng.range (8);
+            for (int k = 0; k < 8; ++k) { q.pointPos[(size_t) k] = rng.uni(); q.pointLevel[(size_t) k] = rng.uni(); q.pointTune[(size_t) k] = rng.bi() * 24; q.pointPan[(size_t) k] = rng.bi(); }
             q.spiceRatio = 0.25f + rng.uni() * 12; q.spiceFm = rng.uni(); q.spiceFmDecay = rng.uni(); q.spiceSweep = rng.bi() * 24; q.spiceSweepMs = 2 + rng.uni() * 500;
             q.spiceVariety = rng.uni(); q.spiceCrush = rng.uni(); q.spiceDelay = rng.uni(); q.spiceDelayFb = rng.uni() * 0.92f; q.spiceDelayBeats = 0.25f * (1 + rng.range (8)); q.airLevel = -60 + rng.uni() * 60; q.airColor = 200 + rng.uni() * 12000;
             q.evoDepth = rng.uni(); q.evoShape = (EvoShape) rng.range (2); q.space = rng.uni(); q.size = rng.uni(); q.damp = rng.uni();
@@ -455,11 +503,11 @@ int main (int argc, char** argv)
         const double sec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         std::printf ("CPU : 10 s d'audio (12 voix x 7) en %.2f s (%.1f %% d'un coeur)\n", sec, sec * 10.0);
         CHECK (sec < 5.0, "charge CPU acceptable");
-        q.engine = PadEngine::grain; q.grainDensity = 60; q.grainSizeMs = 300;
+        q.grainOn = true; q.grainPoints = 8; q.grainDensity = 60; q.grainSizeMs = 300;   // WAVE + 8 points de grains
         const auto t1 = std::chrono::steady_clock::now();
         render (q, chord (0, 10 * S, { 36, 43, 48, 52, 55, 59, 60, 62, 64, 67, 71, 72 }), 10.0, sr, true);
         const double gsec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t1).count();
-        std::printf ("CPU GRAIN : 12 voix, 60 grains/s de 300 ms : %.1f %% d'un coeur\n", gsec * 10.0);
+        std::printf ("CPU WAVE + GRAIN 8 points : 12 voix, 60 grains/s de 300 ms : %.1f %% d'un coeur\n", gsec * 10.0);
         CHECK (gsec < 5.0, "charge CPU du granulaire acceptable");
         if (dump) writeWav (dir + "/07_plein.wav", r);
     }

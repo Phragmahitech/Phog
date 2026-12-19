@@ -160,7 +160,8 @@ static void testSample()
     check (! p->loadSample (dir.getChildFile ("nope.wav"), &err) && err.isNotEmpty(), "fichier absent : erreur");
     check (p->hasSample(), "un échec ne retire pas le sample en place");
 
-    p->setParam (Id::engine, 2.0f);
+    p->setParam (Id::engine, 2.0f);       // OSC 1 OFF
+    p->setParam (Id::grainOn, 1.0f);      // OSC 3 GRAIN
     p->setParam (Id::detune, 0.0f);
     p->setParam (Id::lowCut, 0.0f);
     p->setParam (Id::spiceOn, 0.0f);
@@ -210,7 +211,34 @@ static void testState()
     b->setStateInformation (mb.getData(), (int) mb.getSize());
     check (std::abs (b->getParam (Id::cutoff) - 1234.0f) < 2.0f, "état : cutoff");
     check ((int) b->getParam (Id::mode) == 1 && (int) b->getParam (Id::spiceType) == 2 && (int) b->getParam (Id::evoBars) == 5, "état : choix");
-    check (P::numFactoryPresets() >= 18, "presets d'usine");
+    check (P::numFactoryPresets() >= 20, "presets d'usine");
+
+    // un état v2 en « GRAIN » (moteur 2, sans grainOn) devient OSC 1 OFF + OSC 3 allumé
+    {
+        auto v2 = makePlugin();
+        v2->setParam (Id::engine, 2.0f);
+        auto tree = v2->apvts.copyState();
+        tree.removeChild (tree.getChildWithProperty ("id", Id::grainOn), nullptr);
+        juce::MemoryBlock old;
+        if (auto xml = tree.createXml()) v2->copyXmlToBinary (*xml, old);
+        auto v3 = makePlugin();
+        v3->setStateInformation (old.getData(), (int) old.getSize());
+        check (v3->getParam (Id::grainOn) > 0.5f && juce::roundToInt (v3->getParam (Id::engine)) == 2, "état v2 GRAIN converti");
+        auto plain = makePlugin();
+        juce::MemoryBlock cur; plain->getStateInformation (cur);
+        auto back = makePlugin(); back->setStateInformation (cur.getData(), (int) cur.getSize());
+        check (back->getParam (Id::grainOn) < 0.5f, "état v3 : GRAIN reste éteint par défaut");
+    }
+    // dés des points : positions et hauteurs bougent, dans les bornes
+    {
+        auto d = makePlugin();
+        d->setParam (Id::grainPoints, 6.0f);
+        juce::Random rng (5);
+        d->roll (P::Dice::points, rng);
+        bool inRange = true, moved = false;
+        for (int k = 0; k < 6; ++k) { const float pos = d->getParam (Id::pointPos (k)); inRange &= pos >= 0 && pos <= 1; moved |= std::abs (d->getParam (Id::pointTune (k))) > 0.5f; }
+        check (inRange && moved, "dés des points");
+    }
     a->applyFactoryPreset (0);
     check (a->matchingFactoryPreset() == 0, "INIT = défauts");
 }
@@ -225,15 +253,34 @@ static void testEditor (const juce::File& dir)
     std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditor());
     check (editor != nullptr, "éditeur");
     auto* ed = dynamic_cast<PhogAudioProcessorEditor*> (editor.get());
-    check (std::abs (ed->getWidth() - juce::roundToInt (PhogFacade::width * 0.85)) <= 1, "taille par défaut 85 %");
+    check (std::abs (ed->getWidth() - juce::roundToInt (PhogFacade::width * 0.8)) <= 1, "taille par défaut 80 %");
     ed->setUiScale (1.0f);
 
     auto& f = ed->getFacade();
     for (auto* id : { Id::position, Id::tension, Id::tone, Id::space, Id::evoDepth, Id::spiceDensity, Id::size, Id::duckAmount, Id::gain, Id::airLevel, Id::evoSeconds,
-                      Id::grainPos, Id::grainScan, Id::grainSize, Id::freeze, Id::spiceRatio, Id::spiceFm, Id::spiceSweep, Id::spiceVariety, Id::spiceDelay, Id::spiceDelayTime, Id::spiceCrush })
+                      Id::grainScan, Id::grainSize, Id::freeze, Id::grainOn, Id::grainLevel, Id::grainPoints, "pointPos", "pointLevel", "pointTune", "pointPan",
+                      "point_1", "point_8", "spreadPoints", "dicePoints", Id::spiceRatio, Id::spiceFm, Id::spiceSweep, Id::spiceVariety, Id::spiceDelay, Id::spiceDelayTime, Id::spiceCrush })
         check (f.findControl (id) != nullptr, juce::String ("contrôle ") + id);
     check (f.findControl ("grainView") != nullptr && f.findControl ("loadSample") != nullptr, "panneau GRAIN");
     check (f.findControl ("dicePad") != nullptr && f.findControl ("diceSpices") != nullptr && f.findControl ("diceSpace") != nullptr, "dés");
+
+    // points : sélection du point 3 -> le potard POSITION pilote grainPos3
+    p->setParam (Id::grainOn, 1.0f);
+    p->setParam (Id::grainPoints, 4.0f);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
+    if (auto* b = dynamic_cast<juce::Button*> (f.findControl ("point_3"))) { check (b->isEnabled(), "point 3 actif avec 4 points"); b->triggerClick(); }
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    if (auto* sl = dynamic_cast<juce::Slider*> (f.findControl ("pointPos"))) sl->setValue (0.77, juce::sendNotificationSync);
+    check (std::abs (p->getParam (Id::pointPos (2)) - 0.77f) < 0.01f, "le potard POSITION règle le point choisi");
+    if (auto* b = dynamic_cast<juce::Button*> (f.findControl ("point_6"))) check (! b->isEnabled(), "point 6 grisé avec 4 points");
+    if (auto* b = dynamic_cast<juce::Button*> (f.findControl ("spreadPoints"))) b->triggerClick();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    check (p->getParam (Id::pointPos (0)) < p->getParam (Id::pointPos (1)) && p->getParam (Id::pointPos (2)) < p->getParam (Id::pointPos (3))
+           && std::abs (p->getParam (Id::pointPos (3)) - 0.94f) < 0.01f, "SPREAD répartit les points");
+    p->setParam (Id::grainPoints, 2.0f);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (150);
+    if (auto* sl = dynamic_cast<juce::Slider*> (f.findControl ("pointPos"))) { sl->setValue (0.33, juce::sendNotificationSync); }
+    check (std::abs (p->getParam (Id::pointPos (1)) - 0.33f) < 0.01f, "moins de points : la sélection se replie sur le dernier");
 
     // un clic sur NOISE change le moteur
     if (auto* b = dynamic_cast<juce::Button*> (f.findControl (juce::String (Id::engine) + "_1"))) b->triggerClick();
@@ -257,7 +304,7 @@ static void testEditor (const juce::File& dir)
             juce::PNGImageFormat().writeImageToStream (img, os);
         };
         shoot ("phog_100.png");
-        p->applyFactoryPreset (12);   // GRAIN CLOUD
+        p->applyFactoryPreset (15);   // GRAIN CHORD (WAVE + 4 points)
         for (int k = 0; k < 10; ++k) { render (*p, head, 4800, k == 0 ? chord ({ 45, 52, 57 }) : juce::MidiBuffer()); juce::MessageManager::getInstance()->runDispatchLoopUntil (40); }
         shoot ("phog_grain.png");
         ed->setUiScale (0.75f);

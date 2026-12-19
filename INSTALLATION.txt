@@ -1,4 +1,4 @@
-Phog 2 by Phragma - installation
+Phog 3 by Phragma - installation
 ==============================
 
 macOS (Apple Silicon et Intel, macOS 10.13 ou plus recent)
@@ -27,14 +27,20 @@ MACROS     TENSION : ajoute un intervalle de plus en plus dissonant
 PAD        WAVE : 8 formes (SINE > TRI > SAW > SQUARE > PULSE > ORGAN > GLASS > VOX),
            POSITION glisse de l'une a l'autre. NOISE : bruit dans 4 resonateurs
            accordes, FOCUS = finesse des resonances, POSITION = brillance.
-           GRAIN : nuage de grains tire d'un sample (panneau GRAIN).
+           OFF : coupe l'OSC 1 (pour n'entendre que GRAIN).
            12 voix, UNISON jusqu'a 7, DRIFT = instabilite analogique.
-GRAIN      Glisse un fichier (wav, aiff, flac, ogg, mp3, 60 s max) sur la forme
-           d'onde, ou LOAD. Sans sample : texture integree. Le sample est joue a sa
-           hauteur sur C3. POSITION : ou lire (clic sur la forme d'onde), SCAN : la
-           tete avance (ou recule), SPRAY : dispersion, SIZE / DENSITY : taille et
-           nombre de grains, PITCH : grains a l'octave / la quinte, REVERSE : grains
-           a l'envers. FREEZE : fige la lecture sur POSITION (l'EVOLUTION la bouge).
+GRAIN      OSC 3 de la nappe, EN PLUS de WAVE / NOISE (ON + LEVEL ; meme filtre et
+           meme enveloppe que la voix). Glisse un fichier (wav, aiff, flac, ogg, mp3,
+           60 s max) sur la forme d'onde, ou LOAD. Sans sample : texture integree.
+           Le sample est joue a sa hauteur sur C3.
+           POINTS : 1 a 8 tetes de lecture. Clique / glisse un repere numerote sur la
+           forme d'onde pour le deplacer ; EDIT POINT choisit le point dont on regle
+           POSITION, LEVEL (0 = muet), PITCH (+-24 demi-tons, pour faire un accord
+           avec un seul sample) et PAN. SPREAD : repartit les points ; DICE : tire
+           positions, hauteurs et pans au hasard.
+           Communs a tous les points : SCAN (les tetes avancent / reculent), SPRAY,
+           SIZE, DENSITY (par point), SHIMMER (grains a l'octave / la quinte),
+           REVERSE, FREEZE (fige les tetes sur leurs positions ; l'EVOLUTION les bouge).
            Le projet garde le CHEMIN du fichier : ne le deplace pas (sinon MISSING).
 SPICES     Petits evenements tant que des notes sont tenues : PING (FM 2 op.),
            PLUCK (corde), DUST (craquements), BELL (FM 3 op., cloche), CHIRP (laser
