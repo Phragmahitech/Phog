@@ -311,9 +311,12 @@ void Nebula::paint (juce::Graphics& g)
     using Id = PhogAudioProcessor::Id;
     static const char* modes[] = { "TUNED", "DRONE", "UNTUNED" };
     const int mode = juce::jlimit (0, 2, (int) std::round (processor.getParam (Id::mode)));
-    const bool noise = processor.getParam (Id::engine) > 0.5f;
+    const int engine = juce::roundToInt (processor.getParam (Id::engine));
     auto* posParam = processor.apvts.getParameter (Id::position);
-    juce::String info = juce::String (modes[mode]) + "  /  " + (noise ? "NOISE" : "WAVE " + posParam->getCurrentValueAsText());
+    const juce::String engineText = engine == 1 ? juce::String ("NOISE")
+                                  : engine == 2 ? "GRAIN " + (processor.hasSample() ? processor.getSampleName().toUpperCase() : juce::String ("TEXTURE"))
+                                  : "WAVE " + posParam->getCurrentValueAsText();
+    juce::String info = juce::String (modes[mode]) + "  /  " + engineText;
     g.setFont (lf.font (10.5f, true, 0.16f));
     g.setColour (L::text().withAlpha (0.85f));
     g.drawText (info, r.reduced (14.0f, 10.0f).withHeight (14.0f), juce::Justification::centredLeft, false);
@@ -331,6 +334,133 @@ void Nebula::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+// Sample du granulaire
+GrainView::GrainView (PhogAudioProcessor& p, PhogLookAndFeel& l) : processor (p), lf (l)
+{
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    startTimerHz (30);
+}
+
+GrainView::~GrainView() { stopTimer(); }
+
+void GrainView::timerCallback()
+{
+    shownHead = processor.grainPlayhead();
+    repaint();
+}
+
+void GrainView::setPosFromX (float x)
+{
+    const float pos = juce::jlimit (0.0f, 1.0f, (x - 4.0f) / juce::jmax (1.0f, (float) getWidth() - 8.0f));
+    if (auto* param = processor.apvts.getParameter (PhogAudioProcessor::Id::grainPos))
+        param->setValueNotifyingHost (param->convertTo0to1 (pos));
+}
+
+void GrainView::mouseDown (const juce::MouseEvent& e)
+{
+    if (! isEnabled()) return;
+    if (auto* param = processor.apvts.getParameter (PhogAudioProcessor::Id::grainPos)) param->beginChangeGesture();
+    dragging = true;
+    setPosFromX ((float) e.x);
+}
+void GrainView::mouseDrag (const juce::MouseEvent& e) { if (dragging) setPosFromX ((float) e.x); }
+void GrainView::mouseUp (const juce::MouseEvent&)
+{
+    if (dragging)
+        if (auto* param = processor.apvts.getParameter (PhogAudioProcessor::Id::grainPos)) param->endChangeGesture();
+    dragging = false;
+}
+
+bool GrainView::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+        if (processor.getFormats().findFormatForFileExtension (juce::File (f).getFileExtension()) != nullptr)
+            return true;
+    return false;
+}
+
+void GrainView::filesDropped (const juce::StringArray& files, int, int)
+{
+    dropping = false;
+    for (const auto& f : files)
+    {
+        juce::String error;
+        if (processor.loadSample (juce::File (f), &error))
+        {
+            if (juce::roundToInt (processor.getParam (PhogAudioProcessor::Id::engine)) != 2)
+                processor.setParam (PhogAudioProcessor::Id::engine, 2.0f);
+            break;
+        }
+        if (onError) onError (error);
+    }
+    repaint();
+}
+
+void GrainView::paint (juce::Graphics& g)
+{
+    using Id = PhogAudioProcessor::Id;
+    const auto r = getLocalBounds().toFloat();
+    const auto shape = L::chamfered (r, 6.0f);
+    g.setColour (L::screen());
+    g.fillPath (shape);
+
+    const auto& peaks = processor.getPeaks();
+    const int bins = (int) peaks.size() / 2;
+    const auto plot = r.reduced (4.0f, 16.0f).withTrimmedTop (2.0f);
+    const float enabledAlpha = isEnabled() ? 1.0f : 0.45f;
+
+    // zone SPRAY autour de la position
+    const float pos = processor.getParam (Id::grainPos);
+    const float x0 = plot.getX() + plot.getWidth() * pos;
+    const float spray = processor.getParam (Id::grainSpray);
+    g.setColour (L::accent().withAlpha (0.10f * enabledAlpha));
+    const float sprayW = plot.getWidth() * juce::jmin (0.5f, spray * 0.25f);
+    g.fillRect (juce::Rectangle<float> (x0 - sprayW, plot.getY(), sprayW * 2.0f, plot.getHeight()));
+
+    // forme d'onde
+    if (bins > 0)
+    {
+        juce::Path wave;
+        for (int b = 0; b < bins; ++b)
+        {
+            const float x = plot.getX() + plot.getWidth() * ((float) b + 0.5f) / (float) bins;
+            const float lo = peaks[(size_t) b * 2], hi = peaks[(size_t) b * 2 + 1];
+            wave.addRectangle (x - 0.4f, plot.getCentreY() - hi * plot.getHeight() * 0.5f, 0.8f, juce::jmax (0.6f, (hi - lo) * plot.getHeight() * 0.5f));
+        }
+        g.setGradientFill (juce::ColourGradient (L::accent().withAlpha (0.75f * enabledAlpha), plot.getX(), 0.0f, L::lilac().withAlpha (0.75f * enabledAlpha), plot.getRight(), 0.0f, false));
+        g.fillPath (wave);
+    }
+
+    // position et tête de lecture
+    g.setColour (L::accent().withAlpha (enabledAlpha));
+    g.fillRect (x0 - 0.6f, plot.getY() - 2.0f, 1.2f, plot.getHeight() + 4.0f);
+    if (shownHead >= 0.0f && isEnabled())
+    {
+        const float hx = plot.getX() + plot.getWidth() * shownHead;
+        g.setColour (L::lilac().withAlpha (0.35f));
+        g.fillRect (hx - 3.0f, plot.getY(), 6.0f, plot.getHeight());
+        g.setColour (juce::Colours::white.withAlpha (0.9f));
+        g.fillRect (hx - 0.5f, plot.getY(), 1.0f, plot.getHeight());
+    }
+
+    // nom
+    juce::String name = processor.hasSample() ? processor.getSampleName().toUpperCase()
+                      : processor.isSampleMissing() ? "MISSING : " + processor.getSampleName().toUpperCase()
+                      : juce::String ("BUILT-IN TEXTURE  /  DROP A SAMPLE HERE");
+    g.setFont (lf.font (9.5f, true, 0.16f));
+    g.setColour (processor.isSampleMissing() ? juce::Colour (0xffff5a6e) : L::text().withAlpha (0.85f));
+    g.drawText (name, r.reduced (8.0f, 2.0f).withHeight (14.0f), juce::Justification::centredLeft, true);
+    if (processor.getParam (Id::freeze) > 0.5f)
+    {
+        g.setColour (L::accent());
+        g.drawText ("FROZEN", r.reduced (8.0f, 2.0f).withHeight (14.0f), juce::Justification::centredRight, false);
+    }
+
+    g.setColour (dropping ? L::accent() : L::edge().withAlpha (0.8f));
+    g.strokePath (shape, juce::PathStrokeType (dropping ? 1.4f : 0.6f));
+}
+
+//==============================================================================
 // Façade
 namespace
 {
@@ -344,102 +474,139 @@ namespace
 using Id = PhogAudioProcessor::Id;
 
 PhogFacade::PhogFacade (PhogAudioProcessor& p)
-    : audioProcessor (p), nebula (p, lookAndFeel),
+    : audioProcessor (p), nebula (p, lookAndFeel), grainView (p, lookAndFeel),
       presetBar (p.presets, [this] (float h, bool b, float t) { return lookAndFeel.font (h, b, t); })
 {
     setLookAndFeel (&lookAndFeel);
     setSize (width, height);
 
     // En-tête
-    choiceSwitch (modeSwitch, Id::mode, { "TUNED", "DRONE", "UNTUNED" }, { 360, 18, 330, 28 });
+    choiceSwitch (modeSwitch, Id::mode, { "TUNED", "DRONE", "UNTUNED" }, { 400, 18, 340, 28 });
     addAndMakeVisible (presetBar);
     presetBar.setBounds (width - 14 - phragma::PresetBar::idealWidth - 40, 16, phragma::PresetBar::idealWidth + 40, 28);
     presetBar.attachSavePanelTo (*this);
 
-    // Écran + macros
-    nebula.setBounds (16, 68, 600, 200);
+    // Rangée A : écran, macros, air + évolution
+    nebula.setBounds (16, 68, 520, 196);
     addAndMakeVisible (nebula);
-    macroPanel = { 628.0f, 68.0f, 556.0f, 200.0f };
+    macroPanel = { 548.0f, 68.0f, 440.0f, 196.0f };
     {
         const char* ids[] = { Id::tension, Id::tone, Id::space, Id::evoDepth };
         const char* names[] = { "TENSION", "TONE", "SPACE", "EVOLUTION" };
         for (int i = 0; i < 4; ++i)
-            knob (ids[i], { 628 + 14 + i * 134, 68 + 30, 126, 160 }, names[i], true, i == 1);
+            knob (ids[i], { 548 + 10 + i * 106, 68 + 30, 104, 156 }, names[i], true, i == 1);
     }
-
-    // NAPPE
-    padPanel = { 16.0f, 280.0f, 790.0f, 230.0f };
-    choiceSwitch (engineSwitch, Id::engine, { "WAVE", "NOISE" }, { 16 + 70, 284, 150, 22 });
-    dice (PhogAudioProcessor::Dice::pad, padPanel, "dicePad");
-    {
-        const char* ids[] = { Id::position, Id::unison, Id::detune, Id::width, Id::drift, Id::octave, Id::focus };
-        const char* names[] = { "POSITION", "UNISON", "DETUNE", "WIDTH", "DRIFT", "OCTAVE", "FOCUS" };
-        for (int i = 0; i < 7; ++i)
-            knob (ids[i], { 16 + 12 + i * 110, 280 + 34, 104, 88 }, names[i], false, i == 5);
-        const char* ids2[] = { Id::cutoff, Id::resonance, Id::padLevel, Id::attack, Id::decay, Id::sustain, Id::release };
-        const char* names2[] = { "CUTOFF", "RESONANCE", "LEVEL", "ATTACK", "DECAY", "SUSTAIN", "RELEASE" };
-        for (int i = 0; i < 7; ++i)
-            knob (ids2[i], { 16 + 12 + i * 110, 280 + 130, 104, 88 }, names2[i]);
-    }
-
-    // AIR
-    airPanel = { 818.0f, 280.0f, 366.0f, 108.0f };
+    airPanel = { 1000.0f, 68.0f, 344.0f, 94.0f };
     {
         const char* ids[] = { Id::airLevel, Id::airColor, Id::airMotion };
         const char* names[] = { "LEVEL", "COLOR", "MOTION" };
         for (int i = 0; i < 3; ++i)
-            knob (ids[i], { 818 + 22 + i * 114, 280 + 26, 100, 78 }, names[i]);
+            knob (ids[i], { 1000 + 14 + i * 108, 68 + 24, 98, 68 }, names[i]);
     }
+    evoPanel = { 1000.0f, 172.0f, 344.0f, 92.0f };
+    choiceSwitch (evoShapeSwitch, Id::evoShape, { "WANDER", "CYCLE" }, { 1000 + 344 - 14 - 150, 176, 150, 22 });
+    toggle (Id::evoSync, "SYNC", { 1000 + 14, 172 + 46, 60, 26 });
+    choiceMenu (evoBarsMenu, Id::evoBars, { 1000 + 80, 172 + 46, 96, 26 });
+    knob (Id::evoSeconds, { 1000 + 196, 172 + 26, 96, 64 }, "TIME");
 
-    // ÉVOLUTION
-    evoPanel = { 818.0f, 402.0f, 366.0f, 108.0f };
-    choiceSwitch (evoShapeSwitch, Id::evoShape, { "WANDER", "CYCLE" }, { 818 + 366 - 14 - 160, 406, 160, 22 });
-    toggle (Id::evoSync, "SYNC", { 818 + 14, 402 + 44, 64, 26 });
-    choiceMenu (evoBarsMenu, Id::evoBars, { 818 + 86, 402 + 44, 100, 26 });
-    knob (Id::evoSeconds, { 818 + 200, 402 + 28, 100, 78 }, "TIME");
-
-    // ÉPICES
-    spicePanel = { 16.0f, 522.0f, 1168.0f, 132.0f };
-    toggle (Id::spiceOn, "ON", { 16 + 84, 526, 50, 22 });
-    dice (PhogAudioProcessor::Dice::spices, spicePanel, "diceSpices");
-    choiceSwitch (spiceTypeSwitch, Id::spiceType, { "PING", "PLUCK", "DUST", "MIX" }, { 16 + 14, 522 + 44, 310, 28 });
-    toggle (Id::spiceSync, "SYNC", { 16 + 14, 522 + 84, 72, 28 });
+    // Rangée B : nappe + granulaire
+    padPanel = { 16.0f, 276.0f, 790.0f, 230.0f };
+    choiceSwitch (engineSwitch, Id::engine, { "WAVE", "NOISE", "GRAIN" }, { 16 + 70, 280, 210, 22 });
+    dice (PhogAudioProcessor::Dice::pad, padPanel, "dicePad");
     {
-        const char* ids[] = { Id::spiceDensity, Id::spiceBlur, Id::spiceRange, Id::spiceDecay, Id::spiceTone, Id::spiceSpread, Id::spiceSpace, Id::spiceLevel };
-        const char* names[] = { "DENSITY", "BLUR", "RANGE", "DECAY", "TONE", "SPREAD", "SPACE", "LEVEL" };
-        for (int i = 0; i < 8; ++i)
-            knob (ids[i], { 16 + 350 + i * 102, 522 + 30, 98, 94 }, names[i]);
+        const char* ids[] = { Id::position, Id::unison, Id::detune, Id::width, Id::drift, Id::octave, Id::focus };
+        const char* names[] = { "SHAPE", "UNISON", "DETUNE", "WIDTH", "DRIFT", "OCTAVE", "FOCUS" };
+        for (int i = 0; i < 7; ++i)
+            knob (ids[i], { 16 + 12 + i * 110, 276 + 34, 104, 88 }, names[i], false, i == 5);
+        const char* ids2[] = { Id::cutoff, Id::resonance, Id::padLevel, Id::attack, Id::decay, Id::sustain, Id::release };
+        const char* names2[] = { "CUTOFF", "RESONANCE", "LEVEL", "ATTACK", "DECAY", "SUSTAIN", "RELEASE" };
+        for (int i = 0; i < 7; ++i)
+            knob (ids2[i], { 16 + 12 + i * 110, 276 + 130, 104, 88 }, names2[i]);
+    }
+    grainPanel = { 818.0f, 276.0f, 526.0f, 230.0f };
+    toggle (Id::freeze, "FREEZE", { 818 + 70, 280, 76, 22 });
+    loadButton.setBounds (818 + 526 - 14 - 132, 280, 64, 22);
+    clearButton.setBounds (818 + 526 - 14 - 64, 280, 64, 22);
+    loadButton.setComponentID ("loadSample");
+    clearButton.setComponentID ("clearSample");
+    loadButton.onClick = [this] { chooseSample(); };
+    clearButton.onClick = [this] { audioProcessor.clearSample(); };
+    addAndMakeVisible (loadButton);
+    addAndMakeVisible (clearButton);
+    grainView.setBounds (818 + 12, 276 + 32, 526 - 24, 92);
+    grainView.setComponentID ("grainView");
+    addAndMakeVisible (grainView);
+    {
+        const char* ids[] = { Id::grainPos, Id::grainScan, Id::grainSpray, Id::grainSize, Id::grainDensity, Id::grainPitch, Id::grainReverse };
+        const char* names[] = { "POSITION", "SCAN", "SPRAY", "SIZE", "DENSITY", "PITCH", "REVERSE" };
+        for (int i = 0; i < 7; ++i)
+            knob (ids[i], { 818 + 10 + i * 72, 276 + 132, 70, 88 }, names[i], false, i == 1);
     }
 
-    // ESPACE
-    spacePanel = { 16.0f, 666.0f, 470.0f, 118.0f };
+    // Rangée C : épices
+    spicePanel = { 16.0f, 518.0f, 1328.0f, 236.0f };
+    toggle (Id::spiceOn, "ON", { 16 + 84, 522, 50, 22 });
+    dice (PhogAudioProcessor::Dice::spices, spicePanel, "diceSpices");
+    choiceSwitch (spiceTypeSwitch, Id::spiceType, { "PING", "PLUCK", "DUST", "MIX", "BELL", "CHIRP", "DROP", "GLITCH", "GRAIN" },
+                  { 16 + 14, 518 + 40, 312, 102 }, 3);
+    toggle (Id::spiceSync, "SYNC", { 16 + 14, 518 + 154, 72, 28 });
+    {
+        const char* ids[] = { Id::spiceDensity, Id::spiceBlur, Id::spiceRange, Id::spiceDecay, Id::spiceTone, Id::spiceSpread, Id::spiceSpace, Id::spiceLevel, Id::spiceVariety };
+        const char* names[] = { "DENSITY", "BLUR", "RANGE", "DECAY", "TONE", "SPREAD", "SPACE", "LEVEL", "VARIETY" };
+        for (int i = 0; i < 9; ++i)
+            knob (ids[i], { 16 + 350 + i * 106, 518 + 28, 100, 92 }, names[i]);
+        const char* ids2[] = { Id::spiceRatio, Id::spiceFm, Id::spiceFmDecay, Id::spiceSweep, Id::spiceSweepTime, Id::spiceCrush };
+        const char* names2[] = { "FM RATIO", "FM", "FM ENV", "SWEEP", "SWEEP TIME", "CRUSH" };
+        for (int i = 0; i < 6; ++i)
+            knob (ids2[i], { 16 + 350 + i * 106, 518 + 132, 100, 92 }, names2[i], false, i == 3);
+        choiceMenu (delayTimeMenu, Id::spiceDelayTime, { 16 + 350 + 6 * 106 + 14, 518 + 168, 84, 26 });
+        knob (Id::spiceDelayFb, { 16 + 350 + 7 * 106, 518 + 132, 100, 92 }, "FEEDBACK");
+        knob (Id::spiceDelay, { 16 + 350 + 8 * 106, 518 + 132, 100, 92 }, "DELAY");
+    }
+
+    // Rangée D : espace, psy, sortie
+    spacePanel = { 16.0f, 766.0f, 520.0f, 118.0f };
     dice (PhogAudioProcessor::Dice::space, spacePanel, "diceSpace");
     {
         const char* ids[] = { Id::size, Id::damp, Id::chorus, Id::tape };
         const char* names[] = { "SIZE", "DAMP", "CHORUS", "TAPE" };
         for (int i = 0; i < 4; ++i)
-            knob (ids[i], { 16 + 22 + i * 110, 666 + 28, 100, 84 }, names[i]);
+            knob (ids[i], { 16 + 26 + i * 122, 766 + 28, 100, 84 }, names[i]);
     }
-
-    // PSY
-    psyPanel = { 498.0f, 666.0f, 560.0f, 118.0f };
-    choiceSwitch (duckSwitch, Id::duckMode, { "OFF", "STEPS", "SIDECHAIN" }, { 498 + 14, 666 + 36, 246, 26 });
-    choiceMenu (duckRateMenu, Id::duckRate, { 498 + 14, 666 + 72, 70, 26 });
-    toggle (Id::lowCut, "LOW CUT", { 498 + 92, 666 + 72, 100, 26 });
+    psyPanel = { 548.0f, 766.0f, 620.0f, 118.0f };
+    choiceSwitch (duckSwitch, Id::duckMode, { "OFF", "STEPS", "SIDECHAIN" }, { 548 + 14, 766 + 36, 270, 26 });
+    choiceMenu (duckRateMenu, Id::duckRate, { 548 + 14, 766 + 72, 76, 26 });
+    toggle (Id::lowCut, "LOW CUT", { 548 + 98, 766 + 72, 110, 26 });
     {
         const char* ids[] = { Id::duckAmount, Id::duckRelease, Id::lowCutHz };
         const char* names[] = { "DUCK", "RELEASE", "LOW CUT" };
         for (int i = 0; i < 3; ++i)
-            knob (ids[i], { 498 + 270 + i * 96, 666 + 28, 90, 84 }, names[i]);
+            knob (ids[i], { 548 + 300 + i * 104, 766 + 28, 96, 84 }, names[i]);
     }
-
-    // SORTIE
-    outPanel = { 1070.0f, 666.0f, 114.0f, 118.0f };
-    knob (Id::gain, { 1070 + 6, 666 + 28, 70, 84 }, "OUTPUT", false, true);
-    meter = { 1070.0f + 84.0f, 666.0f + 32.0f, 14.0f, 76.0f };
+    outPanel = { 1180.0f, 766.0f, 164.0f, 118.0f };
+    knob (Id::gain, { 1180 + 14, 766 + 28, 96, 84 }, "OUTPUT", false, true);
+    meter = { 1180.0f + 124.0f, 766.0f + 32.0f, 16.0f, 76.0f };
 
     updateEnablement();
     startTimerHz (20);
+}
+
+void PhogFacade::chooseSample()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Load a sample for GRAIN", juce::File(),
+                                                   audioProcessor.getFormats().getWildcardForAllFormats());
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+    {
+        const auto file = fc.getResult();
+        if (file.existsAsFile())
+        {
+            juce::String error;
+            if (! audioProcessor.loadSample (file, &error))
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Phog", error);
+            else if (juce::roundToInt (audioProcessor.getParam (Id::engine)) != 2)
+                audioProcessor.setParam (Id::engine, 2.0f);
+        }
+    });
 }
 
 PhogFacade::~PhogFacade()
@@ -476,15 +643,17 @@ juce::TextButton& PhogFacade::toggle (const juce::String& id, const juce::String
     return *b;
 }
 
-void PhogFacade::choiceSwitch (ChoiceSwitch& sw, const juce::String& id, const juce::StringArray& texts, juce::Rectangle<int> area)
+void PhogFacade::choiceSwitch (ChoiceSwitch& sw, const juce::String& id, const juce::StringArray& texts, juce::Rectangle<int> area, int columns)
 {
     auto* param = audioProcessor.apvts.getParameter (id);
     const int n = texts.size();
-    const int w = area.getWidth() / n;
+    const int cols = columns > 0 ? columns : n;
+    const int rows = (n + cols - 1) / cols;
+    const int w = area.getWidth() / cols, h = area.getHeight() / rows;
     for (int i = 0; i < n; ++i)
     {
         auto* b = sw.buttons.add (new juce::TextButton (texts[i]));
-        b->setBounds (area.getX() + i * w, area.getY(), w - 2, area.getHeight());
+        b->setBounds (area.getX() + (i % cols) * w, area.getY() + (i / cols) * h, w - 2, h - 2);
         b->setComponentID (id + "_" + juce::String (i));
         b->onClick = [&sw, i] { if (sw.attachment) sw.attachment->setValueAsCompleteGesture ((float) i); };
         addAndMakeVisible (b);
@@ -542,10 +711,17 @@ void PhogFacade::updateEnablement()
     {
         if (auto* c = findControl (id)) c->setEnabled (on);
     };
-    const bool noise = audioProcessor.getParam (Id::engine) > 0.5f;
+    const int engine = juce::roundToInt (audioProcessor.getParam (Id::engine));
+    const bool noise = engine == 1, grain = engine == 2;
     setEnabled (Id::focus, noise);
-    setEnabled (Id::unison, ! noise);
-    setEnabled (Id::detune, ! noise);
+    setEnabled (Id::unison, engine == 0);
+    setEnabled (Id::position, ! grain);
+    for (auto* id : { Id::grainPos, Id::grainSpray, Id::grainSize, Id::grainDensity, Id::grainPitch, Id::grainReverse, Id::freeze })
+        setEnabled (id, grain);
+    setEnabled (Id::grainScan, grain && audioProcessor.getParam (Id::freeze) < 0.5f);
+    const int type = juce::roundToInt (audioProcessor.getParam (Id::spiceType));
+    const bool fmType = type == 0 || type == 3 || type == 4 || type == 5;    // PING, MIX, BELL, CHIRP
+    clearButton.setEnabled (audioProcessor.hasSample() || audioProcessor.isSampleMissing());
     const bool sync = audioProcessor.getParam (Id::evoSync) > 0.5f;
     setEnabled (Id::evoBars, sync);
     setEnabled (Id::evoSeconds, ! sync);
@@ -555,8 +731,11 @@ void PhogFacade::updateEnablement()
     setEnabled (Id::duckRate, duck == 1);
     setEnabled (Id::lowCutHz, audioProcessor.getParam (Id::lowCut) > 0.5f);
     const bool spices = audioProcessor.getParam (Id::spiceOn) > 0.5f;
-    for (auto* id : { Id::spiceDensity, Id::spiceBlur, Id::spiceRange, Id::spiceDecay, Id::spiceTone, Id::spiceSpread, Id::spiceSpace, Id::spiceLevel, Id::spiceSync })
+    for (auto* id : { Id::spiceDensity, Id::spiceBlur, Id::spiceRange, Id::spiceDecay, Id::spiceTone, Id::spiceSpread, Id::spiceSpace, Id::spiceLevel, Id::spiceSync,
+                      Id::spiceVariety, Id::spiceSweep, Id::spiceSweepTime, Id::spiceCrush, Id::spiceDelay, Id::spiceDelayTime, Id::spiceDelayFb })
         setEnabled (id, spices);
+    for (auto* id : { Id::spiceRatio, Id::spiceFm, Id::spiceFmDecay })
+        setEnabled (id, spices && fmType);
     for (auto* b : spiceTypeSwitch.buttons) b->setEnabled (spices);
 }
 
@@ -587,6 +766,7 @@ void PhogFacade::paint (juce::Graphics& g)
     const auto titleFont = lookAndFeel.font (11.0f, true, 0.22f);
     L::drawPanel (g, macroPanel, "MACROS", titleFont);
     L::drawPanel (g, padPanel, "PAD", titleFont);
+    L::drawPanel (g, grainPanel, "GRAIN", titleFont);
     L::drawPanel (g, airPanel, "AIR", titleFont);
     L::drawPanel (g, evoPanel, "EVOLUTION", titleFont);
     L::drawPanel (g, spicePanel, "SPICES", titleFont);
@@ -596,7 +776,13 @@ void PhogFacade::paint (juce::Graphics& g)
 
     // séparateur filtre / enveloppe dans PAD
     g.setColour (L::edge().withAlpha (0.45f));
-    g.fillRect (16.0f + 12.0f + 3.0f * 110.0f - 4.0f, 280.0f + 136.0f, 0.6f, 76.0f);
+    g.fillRect (16.0f + 12.0f + 3.0f * 110.0f - 4.0f, 276.0f + 136.0f, 0.6f, 76.0f);
+    // séparateurs dans SPICES : FM / balayage / delay
+    g.fillRect (16.0f + 350.0f + 3.0f * 106.0f - 3.0f, 518.0f + 140.0f, 0.6f, 76.0f);
+    g.fillRect (16.0f + 350.0f + 6.0f * 106.0f - 3.0f, 518.0f + 140.0f, 0.6f, 76.0f);
+    g.setFont (lookAndFeel.font (9.5f, true, 0.18f));
+    g.setColour (L::dim());
+    g.drawText ("TIME", juce::Rectangle<float> (16.0f + 350.0f + 6.0f * 106.0f + 14.0f, 518.0f + 146.0f, 84.0f, 14.0f), juce::Justification::centred, false);
 
     // vu-mètre
     g.setColour (L::screen());
@@ -623,7 +809,7 @@ PhogAudioProcessorEditor::PhogAudioProcessorEditor (PhogAudioProcessor& p)
 {
     addAndMakeVisible (facade);
 
-    const int savedWidth = (int) audioProcessor.apvts.state.getProperty ("editorWidth", PhogFacade::width);
+    const int savedWidth = (int) audioProcessor.apvts.state.getProperty ("editorWidth", juce::roundToInt (PhogFacade::width * 0.85));
 
     setResizable (true, true);
     setResizeLimits (juce::roundToInt (PhogFacade::width * 0.6), juce::roundToInt (PhogFacade::height * 0.6),

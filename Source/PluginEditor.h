@@ -68,11 +68,48 @@ private:
 };
 
 //==============================================================================
+/**
+    Sample du granulaire : forme d'onde, POSITION (trait bleu), tête de lecture (lilas), zone SPRAY.
+      clic / glisser      règle la POSITION
+      déposer un fichier  le charge (wav, aiff, flac, ogg, mp3)
+*/
+class GrainView final : public juce::Component,
+                        public juce::FileDragAndDropTarget,
+                        private juce::Timer
+{
+public:
+    GrainView (PhogAudioProcessor&, PhogLookAndFeel&);
+    ~GrainView() override;
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void filesDropped (const juce::StringArray&, int, int) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override  { dropping = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override              { dropping = false; repaint(); }
+
+    std::function<void (const juce::String&)> onError;
+
+private:
+    void timerCallback() override;
+    void setPosFromX (float x);
+
+    PhogAudioProcessor& processor;
+    PhogLookAndFeel& lf;
+    bool dropping = false, dragging = false;
+    float shownHead = -1.0f;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GrainView)
+};
+
+//==============================================================================
 class PhogFacade final : public juce::Component,
                          private juce::Timer
 {
 public:
-    static constexpr int width = 1200, height = 800;
+    static constexpr int width = 1360, height = 900;
 
     explicit PhogFacade (PhogAudioProcessor&);
     ~PhogFacade() override;
@@ -97,7 +134,7 @@ private:
 
     juce::Slider& knob (const juce::String& id, juce::Rectangle<int> area, const juce::String& name, bool big = false, bool bipolar = false);
     juce::TextButton& toggle (const juce::String& id, const juce::String& text, juce::Rectangle<int> area);
-    void choiceSwitch (ChoiceSwitch&, const juce::String& id, const juce::StringArray& texts, juce::Rectangle<int> area);
+    void choiceSwitch (ChoiceSwitch&, const juce::String& id, const juce::StringArray& texts, juce::Rectangle<int> area, int columns = 0);
     void choiceMenu (ChoiceMenu&, const juce::String& id, juce::Rectangle<int> area);
     juce::TextButton& dice (PhogAudioProcessor::Dice, juce::Rectangle<float> panel, const juce::String& componentId);
     void timerCallback() override;
@@ -106,16 +143,20 @@ private:
     PhogAudioProcessor& audioProcessor;
     PhogLookAndFeel lookAndFeel;
     Nebula nebula;
+    GrainView grainView;
+    juce::TextButton loadButton { "LOAD" }, clearButton { "CLEAR" };
+    std::unique_ptr<juce::FileChooser> chooser;
+    void chooseSample();
 
     juce::OwnedArray<juce::Slider> sliders;
     juce::OwnedArray<juce::TextButton> buttons;
     ChoiceSwitch modeSwitch, engineSwitch, spiceTypeSwitch, evoShapeSwitch, duckSwitch;
-    ChoiceMenu evoBarsMenu, duckRateMenu;
+    ChoiceMenu evoBarsMenu, duckRateMenu, delayTimeMenu;
     std::vector<std::unique_ptr<APVTS::SliderAttachment>> sliderAttachments;
     std::vector<std::unique_ptr<APVTS::ButtonAttachment>> buttonAttachments;
 
     // Panneaux (pour le dessin)
-    juce::Rectangle<float> macroPanel, padPanel, airPanel, evoPanel, spicePanel, spacePanel, psyPanel, outPanel;
+    juce::Rectangle<float> macroPanel, padPanel, grainPanel, airPanel, evoPanel, spicePanel, spacePanel, psyPanel, outPanel;
     juce::Rectangle<float> meter;
     float outLevel = -60.0f;
 

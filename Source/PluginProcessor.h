@@ -1,11 +1,13 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
 #include "PresetLibrary.h"
 #include "PhogEngine.h"
 
 /** Phog : synthé d'atmos et de nappes (nappe + épices + air). */
-class PhogAudioProcessor final : public juce::AudioProcessor
+class PhogAudioProcessor final : public juce::AudioProcessor,
+                                 private juce::Timer
 {
 public:
     //==========================================================================
@@ -29,6 +31,15 @@ public:
         static constexpr const char* decay = "decay";
         static constexpr const char* sustain = "sustain";
         static constexpr const char* release = "release";
+        // GRAIN
+        static constexpr const char* grainPos = "grainPos";
+        static constexpr const char* grainScan = "grainScan";
+        static constexpr const char* grainSpray = "grainSpray";
+        static constexpr const char* grainSize = "grainSize";
+        static constexpr const char* grainDensity = "grainDensity";
+        static constexpr const char* grainPitch = "grainPitch";
+        static constexpr const char* grainReverse = "grainReverse";
+        static constexpr const char* freeze = "freeze";
         // Macros
         static constexpr const char* tension = "tension";
         static constexpr const char* tone = "tone";
@@ -44,6 +55,16 @@ public:
         static constexpr const char* spiceSpread = "spiceSpread";
         static constexpr const char* spiceLevel = "spiceLevel";
         static constexpr const char* spiceSpace = "spiceSpace";
+        static constexpr const char* spiceRatio = "spiceRatio";
+        static constexpr const char* spiceFm = "spiceFm";
+        static constexpr const char* spiceFmDecay = "spiceFmDecay";
+        static constexpr const char* spiceSweep = "spiceSweep";
+        static constexpr const char* spiceSweepTime = "spiceSweepTime";
+        static constexpr const char* spiceVariety = "spiceVariety";
+        static constexpr const char* spiceCrush = "spiceCrush";
+        static constexpr const char* spiceDelay = "spiceDelay";
+        static constexpr const char* spiceDelayTime = "spiceDelayTime";
+        static constexpr const char* spiceDelayFb = "spiceDelayFb";
         // AIR
         static constexpr const char* airLevel = "airLevel";
         static constexpr const char* airColor = "airColor";
@@ -72,6 +93,8 @@ public:
 
     static const juce::StringArray& evoBarChoices();   // "1 BAR" ... "64 BARS"
     static float evoBarsFor (int index);
+    static const juce::StringArray& delayChoices();    // "1/16" ... "1/2"
+    static float delayBeatsFor (int index);
 
     //==========================================================================
     PhogAudioProcessor();
@@ -118,6 +141,22 @@ public:
     void applyFactoryPreset (int index);
     int matchingFactoryPreset() const;
 
+    //==========================================================================
+    // Sample du granulaire (fil de l'interface)
+    bool loadSample (const juce::File& file, juce::String* error = nullptr);
+    void clearSample();
+    /** Pour les tests : installe un sample déjà en mémoire. */
+    void setSampleData (std::shared_ptr<phog::Sample> data, const juce::String& name);
+    juce::String getSampleName() const                      { return sampleName; }
+    juce::String getSamplePath() const                      { return samplePath; }
+    bool isSampleMissing() const noexcept                   { return sampleMissing; }
+    bool hasSample() const noexcept                         { return sample != nullptr; }
+    /** min / max par bloc (mono), pour l'affichage ; texture intégrée si aucun sample. */
+    const std::vector<float>& getPeaks() const noexcept     { return peaks; }
+    int getSampleGeneration() const noexcept                { return sampleGeneration; }
+    float grainPlayhead() const noexcept                    { return grainShown.load(); }
+    juce::AudioFormatManager& getFormats() noexcept         { return formats; }
+
     void setParam (const juce::String& id, float realValue);
     float getParam (const juce::String& id) const           { return apvts.getRawParameterValue (id)->load(); }
 
@@ -135,6 +174,21 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     phog::Params readParameters() const;
+    void timerCallback() override;
+    void publishSample (std::shared_ptr<phog::Sample> data);
+    void computePeaks();
+
+    juce::AudioFormatManager formats;
+    std::shared_ptr<phog::Sample> sample;
+    struct Retired { std::shared_ptr<phog::Sample> data; juce::uint64 after; };
+    std::vector<Retired> retired;
+    std::atomic<juce::uint64> blocksDone { 0 };
+    juce::String sampleName, samplePath;
+    bool sampleMissing = false;
+    std::vector<float> peaks;
+    int sampleGeneration = 0;
+    std::atomic<float> grainShown { -1.0f };
+    bool isPrepared = false;
 
     phog::Engine engine;
     std::vector<phog::MidiEvent> midiEvents;

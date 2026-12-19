@@ -33,36 +33,54 @@ namespace
         static const std::vector<FactoryPreset> list = {
             { "INIT", {} },
             { "DARK FOREST MIST", { { Id::mode, 2 }, { Id::engine, 1 }, { Id::focus, 0.45f }, { Id::position, 0.35f }, { Id::cutoff, 1400 },
-                                    { Id::tone, -0.45f }, { Id::spiceType, 2 }, { Id::spiceDensity, 6 }, { Id::spiceBlur, 0.6f }, { Id::airLevel, -22 },
-                                    { Id::airColor, 1800 }, { Id::space, 0.7f }, { Id::size, 0.8f }, { Id::evoDepth, 0.55f } } },
+                                    { Id::tone, -0.45f }, { Id::spiceType, 3 }, { Id::spiceDensity, 6 }, { Id::spiceBlur, 0.6f }, { Id::spiceVariety, 0.75f },
+                                    { Id::spiceDelay, 0.35f }, { Id::airLevel, -22 }, { Id::airColor, 1800 }, { Id::space, 0.7f }, { Id::size, 0.8f }, { Id::evoDepth, 0.55f } } },
             { "GLASS CATHEDRAL", { { Id::position, 0.857f }, { Id::unison, 6 }, { Id::detune, 9 }, { Id::cutoff, 6500 }, { Id::tone, 0.25f },
-                                   { Id::spiceType, 0 }, { Id::spiceDensity, 3 }, { Id::spiceRange, 3 }, { Id::spiceDecay, 1400 },
-                                   { Id::space, 0.75f }, { Id::size, 0.95f }, { Id::damp, 0.25f }, { Id::evoBars, 5 } } },
+                                   { Id::spiceType, 4 }, { Id::spiceDensity, 3 }, { Id::spiceRange, 3 }, { Id::spiceDecay, 1400 }, { Id::spiceRatio, 3.53f },
+                                   { Id::spiceVariety, 0.4f }, { Id::space, 0.75f }, { Id::size, 0.95f }, { Id::damp, 0.25f }, { Id::evoBars, 5 } } },
             { "ALIEN BREATH", { { Id::engine, 1 }, { Id::focus, 0.85f }, { Id::drift, 0.85f }, { Id::position, 0.6f }, { Id::tape, 0.55f },
-                                { Id::spiceType, 1 }, { Id::spiceDensity, 2.5f }, { Id::spiceSync, 0 }, { Id::airLevel, -20 }, { Id::airMotion, 0.9f },
-                                { Id::evoShape, 1 }, { Id::evoDepth, 0.6f } } },
+                                { Id::spiceType, 1 }, { Id::spiceDensity, 2.5f }, { Id::spiceSync, 0 }, { Id::spiceSweep, -7 }, { Id::spiceVariety, 0.6f },
+                                { Id::airLevel, -20 }, { Id::airMotion, 0.9f }, { Id::evoShape, 1 }, { Id::evoDepth, 0.6f } } },
             { "NIGHT SWAMP", { { Id::mode, 2 }, { Id::position, 0.4f }, { Id::unison, 7 }, { Id::cutoff, 900 }, { Id::resonance, 0.35f },
-                               { Id::tone, -0.6f }, { Id::spiceType, 2 }, { Id::spiceDensity, 12 }, { Id::spiceTone, 0.3f },
-                               { Id::duckMode, 1 }, { Id::duckAmount, 0.55f }, { Id::space, 0.55f } } },
+                               { Id::tone, -0.6f }, { Id::spiceType, 6 }, { Id::spiceDensity, 10 }, { Id::spiceTone, 0.3f }, { Id::spiceVariety, 0.7f },
+                               { Id::spiceDelay, 0.3f }, { Id::duckMode, 1 }, { Id::duckAmount, 0.55f }, { Id::space, 0.55f } } },
             { "CRYSTAL DRONE", { { Id::mode, 1 }, { Id::position, 0.86f }, { Id::tension, 0.3f }, { Id::spiceType, 0 }, { Id::spiceRange, 3 },
-                                 { Id::spiceDensity, 5 }, { Id::spiceTone, 0.75f }, { Id::attack, 2500 }, { Id::space, 0.65f },
-                                 { Id::evoBars, 6 }, { Id::evoDepth, 0.5f } } },
+                                 { Id::spiceDensity, 5 }, { Id::spiceTone, 0.75f }, { Id::spiceRatio, 5.19f }, { Id::spiceFm, 0.3f }, { Id::attack, 2500 },
+                                 { Id::space, 0.65f }, { Id::evoBars, 6 }, { Id::evoDepth, 0.5f } } },
             { "VOID CHOIR", { { Id::position, 1.0f }, { Id::unison, 7 }, { Id::detune, 22 }, { Id::width, 1.0f }, { Id::cutoff, 4200 },
                               { Id::spiceOn, 0 }, { Id::airLevel, -26 }, { Id::evoDepth, 0.7f }, { Id::space, 0.6f }, { Id::chorus, 0.55f } } },
             { "RUSTY MACHINE", { { Id::position, 0.57f }, { Id::unison, 3 }, { Id::detune, 18 }, { Id::tension, 0.92f }, { Id::tape, 0.8f },
-                                 { Id::cutoff, 2200 }, { Id::resonance, 0.45f }, { Id::spiceType, 2 }, { Id::spiceDensity, 9 },
-                                 { Id::tone, -0.3f }, { Id::space, 0.4f } } },
+                                 { Id::cutoff, 2200 }, { Id::resonance, 0.45f }, { Id::spiceType, 7 }, { Id::spiceDensity, 9 }, { Id::spiceCrush, 0.5f },
+                                 { Id::spiceVariety, 0.6f }, { Id::tone, -0.3f }, { Id::space, 0.4f } } },
             { "DEEP SPACE", { { Id::position, 0.1f }, { Id::octave, -1 }, { Id::unison, 4 }, { Id::space, 0.9f }, { Id::size, 1.0f },
-                              { Id::spiceType, 0 }, { Id::spiceDensity, 1.5f }, { Id::spiceSync, 0 }, { Id::spiceRange, 4 },
+                              { Id::spiceType, 4 }, { Id::spiceDensity, 1.5f }, { Id::spiceSync, 0 }, { Id::spiceRange, 4 }, { Id::spiceDecay, 2500 },
                               { Id::spiceSpace, 1.0f }, { Id::attack, 3000 }, { Id::release, 7000 }, { Id::lowCutHz, 120 } } },
             { "PSY HALO", { { Id::position, 0.28f }, { Id::unison, 7 }, { Id::detune, 16 }, { Id::cutoff, 5000 }, { Id::attack, 400 },
-                            { Id::spiceType, 1 }, { Id::spiceDensity, 8 }, { Id::duckMode, 1 }, { Id::duckAmount, 0.7f },
-                            { Id::lowCutHz, 220 }, { Id::space, 0.5f } } },
+                            { Id::spiceType, 5 }, { Id::spiceDensity, 8 }, { Id::spiceDelay, 0.45f }, { Id::spiceDelayFb, 0.55f }, { Id::spiceVariety, 0.5f },
+                            { Id::duckMode, 1 }, { Id::duckAmount, 0.7f }, { Id::lowCutHz, 220 }, { Id::space, 0.5f } } },
             { "FROZEN LAKE", { { Id::engine, 1 }, { Id::focus, 1.0f }, { Id::position, 0.8f }, { Id::tone, 0.4f }, { Id::spiceType, 0 },
-                               { Id::spiceDensity, 3 }, { Id::spiceBlur, 0.6f }, { Id::spiceTone, 0.8f }, { Id::damp, 0.15f },
-                               { Id::space, 0.7f }, { Id::size, 0.9f } } },
+                               { Id::spiceDensity, 3 }, { Id::spiceBlur, 0.6f }, { Id::spiceTone, 0.8f }, { Id::spiceRatio, 7.0f }, { Id::spiceFm, 0.25f },
+                               { Id::damp, 0.15f }, { Id::space, 0.7f }, { Id::size, 0.9f } } },
             { "TENSION RISE", { { Id::position, 0.3f }, { Id::tension, 0.72f }, { Id::evoShape, 1 }, { Id::evoBars, 4 }, { Id::evoDepth, 0.85f },
-                                { Id::spiceType, 3 }, { Id::spiceDensity, 6 }, { Id::space, 0.5f } } },
+                                { Id::spiceType, 3 }, { Id::spiceDensity, 6 }, { Id::spiceVariety, 0.8f }, { Id::space, 0.5f } } },
+            // v2
+            { "GRAIN CLOUD", { { Id::engine, 2 }, { Id::grainScan, 0.15f }, { Id::grainSpray, 0.35f }, { Id::grainSize, 180 }, { Id::grainDensity, 30 },
+                               { Id::grainPitch, 0.2f }, { Id::spiceType, 8 }, { Id::spiceDensity, 4 }, { Id::spiceVariety, 0.6f }, { Id::space, 0.6f } } },
+            { "FROZEN TIME", { { Id::engine, 2 }, { Id::freeze, 1 }, { Id::grainPos, 0.42f }, { Id::grainSpray, 0.08f }, { Id::grainSize, 260 },
+                               { Id::grainDensity, 40 }, { Id::grainReverse, 0.3f }, { Id::evoDepth, 0.7f }, { Id::spiceOn, 0 }, { Id::space, 0.65f }, { Id::size, 0.85f } } },
+            { "SHIMMER GRAINS", { { Id::engine, 2 }, { Id::grainPitch, 0.75f }, { Id::grainSize, 220 }, { Id::grainDensity, 36 }, { Id::grainScan, 0.05f },
+                                  { Id::tone, 0.3f }, { Id::spiceType, 4 }, { Id::spiceDensity, 2 }, { Id::space, 0.8f }, { Id::size, 0.95f } } },
+            { "LASER RAIN", { { Id::position, 0.2f }, { Id::cutoff, 1800 }, { Id::spiceType, 5 }, { Id::spiceDensity, 14 }, { Id::spiceSweep, 12 },
+                              { Id::spiceSweepTime, 140 }, { Id::spiceDelay, 0.55f }, { Id::spiceDelayFb, 0.6f }, { Id::spiceVariety, 0.7f }, { Id::spiceRange, 3 },
+                              { Id::duckMode, 1 }, { Id::duckAmount, 0.5f } } },
+            { "WATER CAVE", { { Id::engine, 1 }, { Id::focus, 0.7f }, { Id::position, 0.25f }, { Id::tone, -0.25f }, { Id::spiceType, 6 },
+                              { Id::spiceDensity, 7 }, { Id::spiceSync, 0 }, { Id::spiceVariety, 0.5f }, { Id::spiceDelay, 0.4f }, { Id::spiceDelayTime, 4 },
+                              { Id::space, 0.8f }, { Id::size, 0.9f } } },
+            { "BROKEN SIGNAL", { { Id::mode, 2 }, { Id::engine, 2 }, { Id::grainSize, 40 }, { Id::grainDensity, 70 }, { Id::grainSpray, 0.6f },
+                                 { Id::grainReverse, 0.5f }, { Id::spiceType, 7 }, { Id::spiceDensity, 16 }, { Id::spiceCrush, 0.7f }, { Id::spiceVariety, 0.9f },
+                                 { Id::tape, 0.6f }, { Id::tone, -0.2f } } },
+            { "BELL GARDEN", { { Id::position, 0.75f }, { Id::cutoff, 3000 }, { Id::spiceType, 4 }, { Id::spiceDensity, 5 }, { Id::spiceRatio, 2.76f },
+                               { Id::spiceFm, 0.65f }, { Id::spiceFmDecay, 0.6f }, { Id::spiceVariety, 0.55f }, { Id::spiceDelay, 0.3f }, { Id::spiceRange, 3 } } },
         };
         return list;
     }
@@ -77,6 +95,18 @@ const juce::StringArray& PhogAudioProcessor::evoBarChoices()
 float PhogAudioProcessor::evoBarsFor (int index)
 {
     return (float) (1 << juce::jlimit (0, 6, index));
+}
+
+const juce::StringArray& PhogAudioProcessor::delayChoices()
+{
+    static const juce::StringArray c { "1/16", "1/8", "1/8 D", "1/4", "1/4 D", "1/2", "1/8 T", "1/4 T" };
+    return c;
+}
+
+float PhogAudioProcessor::delayBeatsFor (int index)
+{
+    static const float beats[] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 1.0f / 3.0f, 2.0f / 3.0f };
+    return beats[juce::jlimit (0, 7, index)];
 }
 
 //==============================================================================
@@ -109,7 +139,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhogAudioProcessor::createPa
     const phog::Params d;
     addChoice (Id::mode, "Mode", { "TUNED", "DRONE", "UNTUNED" }, 0);
 
-    addChoice (Id::engine, "Engine", { "WAVE", "NOISE" }, 0);
+    addChoice (Id::engine, "Engine", { "WAVE", "NOISE", "GRAIN" }, 0);
     addFloat (Id::position, "Position", { 0.0f, 1.0f }, d.position, [] (float v)
     {
         const float f = v * 7.0f;
@@ -130,6 +160,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhogAudioProcessor::createPa
     addFloat (Id::sustain, "Sustain", { 0.0f, 1.0f }, d.sustain, pctText);
     addFloat (Id::release, "Release", skewed (10.0f, 20000.0f, 2500.0f), d.releaseMs, msText);
 
+    addFloat (Id::grainPos, "Grain Position", { 0.0f, 1.0f }, d.grainPos, pctText);
+    addFloat (Id::grainScan, "Grain Scan", { -1.0f, 1.0f }, d.grainScan, [] (float v)
+    {
+        if (std::abs (v) < 0.005f) return juce::String ("STOP");
+        return (v > 0 ? "+" : "") + juce::String (v, 2) + "x";
+    });
+    addFloat (Id::grainSpray, "Grain Spray", { 0.0f, 1.0f }, d.grainSpray, pctText);
+    addFloat (Id::grainSize, "Grain Size", skewed (10.0f, 500.0f, 120.0f), d.grainSizeMs, msText);
+    addFloat (Id::grainDensity, "Grain Density", skewed (2.0f, 120.0f, 24.0f), d.grainDensity, [] (float v) { return juce::String (v, v < 10 ? 1 : 0) + " /s"; });
+    addFloat (Id::grainPitch, "Grain Pitch", { 0.0f, 1.0f }, d.grainPitch, pctText);
+    addFloat (Id::grainReverse, "Grain Reverse", { 0.0f, 1.0f }, d.grainReverse, pctText);
+    addBool (Id::freeze, "Freeze", false);
+
     addFloat (Id::tension, "Tension", { 0.0f, 1.0f }, 0.0f, [] (float v)
     {
         if (v <= 0.01f) return juce::String ("OFF");
@@ -143,7 +186,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhogAudioProcessor::createPa
     });
 
     addBool (Id::spiceOn, "Spices On", true);
-    addChoice (Id::spiceType, "Spice Type", { "PING", "PLUCK", "DUST", "MIX" }, 0);
+    addChoice (Id::spiceType, "Spice Type", { "PING", "PLUCK", "DUST", "MIX", "BELL", "CHIRP", "DROP", "GLITCH", "GRAIN" }, 0);
     addFloat (Id::spiceDensity, "Spice Density", skewed (0.25f, 32.0f, 4.0f), d.spiceDensity, [] (float v) { return juce::String (v, v < 10 ? 1 : 0) + " / BAR"; });
     addBool (Id::spiceSync, "Spice Sync", true);
     addFloat (Id::spiceBlur, "Spice Blur", { 0.0f, 1.0f }, d.spiceBlur, pctText);
@@ -153,6 +196,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhogAudioProcessor::createPa
     addFloat (Id::spiceSpread, "Spice Spread", { 0.0f, 1.0f }, d.spiceSpread, pctText);
     addFloat (Id::spiceLevel, "Spice Level", { -60.0f, 6.0f }, d.spiceLevel, dbText);
     addFloat (Id::spiceSpace, "Spice Space", { 0.0f, 1.0f }, d.spiceSpace, pctText);
+    addFloat (Id::spiceRatio, "Spice FM Ratio", skewed (0.25f, 12.0f, 2.0f), d.spiceRatio, [] (float v) { return juce::String (v, 2); });
+    addFloat (Id::spiceFm, "Spice FM", { 0.0f, 1.0f }, d.spiceFm, pctText);
+    addFloat (Id::spiceFmDecay, "Spice FM Env", { 0.0f, 1.0f }, d.spiceFmDecay, pctText);
+    addFloat (Id::spiceSweep, "Spice Sweep", { -36.0f, 36.0f }, d.spiceSweep, [] (float v) { return (v > 0 ? "+" : "") + juce::String ((int) std::round (v)) + " st"; });
+    addFloat (Id::spiceSweepTime, "Spice Sweep Time", skewed (2.0f, 1000.0f, 80.0f), d.spiceSweepMs, msText);
+    addFloat (Id::spiceVariety, "Spice Variety", { 0.0f, 1.0f }, d.spiceVariety, pctText);
+    addFloat (Id::spiceCrush, "Spice Crush", { 0.0f, 1.0f }, d.spiceCrush, pctText);
+    addFloat (Id::spiceDelay, "Spice Delay", { 0.0f, 1.0f }, d.spiceDelay, pctText);
+    addChoice (Id::spiceDelayTime, "Spice Delay Time", delayChoices(), 2);
+    addFloat (Id::spiceDelayFb, "Spice Delay Feedback", { 0.0f, 0.92f }, d.spiceDelayFb, pctText);
 
     addFloat (Id::airLevel, "Air Level", { -60.0f, 0.0f }, d.airLevel, dbText);
     addFloat (Id::airColor, "Air Color", skewed (200.0f, 12000.0f, 2500.0f), d.airColor, hzText);
@@ -194,6 +247,9 @@ PhogAudioProcessor::PhogAudioProcessor()
                                         [this] { return matchingFactoryPreset(); } },
                {}, "UNTITLED")
 {
+    formats.registerBasicFormats();
+    computePeaks();
+    startTimerHz (4);
 }
 
 bool PhogAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -209,6 +265,7 @@ bool PhogAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) con
 
 void PhogAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    isPrepared = true;
     engine.prepare (sampleRate, samplesPerBlock);
     engine.setSeed ((uint64_t) juce::Time::currentTimeMillis());
     scratch.setSize (2, samplesPerBlock, false, false, true);
@@ -243,6 +300,14 @@ phog::Params PhogAudioProcessor::readParameters() const
     p.decayMs = v (Id::decay);
     p.sustain = v (Id::sustain);
     p.releaseMs = v (Id::release);
+    p.grainPos = v (Id::grainPos);
+    p.grainScan = v (Id::grainScan);
+    p.grainSpray = v (Id::grainSpray);
+    p.grainSizeMs = v (Id::grainSize);
+    p.grainDensity = v (Id::grainDensity);
+    p.grainPitch = v (Id::grainPitch);
+    p.grainReverse = v (Id::grainReverse);
+    p.freeze = v (Id::freeze) > 0.5f;
     p.tension = v (Id::tension);
     p.tone = v (Id::tone);
     p.spiceOn = v (Id::spiceOn) > 0.5f;
@@ -256,6 +321,16 @@ phog::Params PhogAudioProcessor::readParameters() const
     p.spiceSpread = v (Id::spiceSpread);
     p.spiceLevel = v (Id::spiceLevel) <= -59.5f ? -80.0f : v (Id::spiceLevel);
     p.spiceSpace = v (Id::spiceSpace);
+    p.spiceRatio = v (Id::spiceRatio);
+    p.spiceFm = v (Id::spiceFm);
+    p.spiceFmDecay = v (Id::spiceFmDecay);
+    p.spiceSweep = v (Id::spiceSweep);
+    p.spiceSweepMs = v (Id::spiceSweepTime);
+    p.spiceVariety = v (Id::spiceVariety);
+    p.spiceCrush = v (Id::spiceCrush);
+    p.spiceDelay = v (Id::spiceDelay);
+    p.spiceDelayBeats = delayBeatsFor (i (Id::spiceDelayTime));
+    p.spiceDelayFb = v (Id::spiceDelayFb);
     p.airLevel = v (Id::airLevel) <= -59.5f ? -80.0f : v (Id::airLevel);
     p.airColor = v (Id::airColor);
     p.airMotion = v (Id::airMotion);
@@ -351,6 +426,8 @@ void PhogAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     evoShown.store (engine.getEvolution());
     activityShown.store (engine.getActivity());
     duckShown.store (engine.getDuckGain());
+    grainShown.store (engine.getGrainPlayhead());
+    blocksDone.fetch_add (1);
 }
 
 //==============================================================================
@@ -453,7 +530,10 @@ void PhogAudioProcessor::roll (Dice which, juce::Random& rng)
 //==============================================================================
 void PhogAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (const auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    state.setProperty ("samplePath", samplePath, nullptr);
+    state.setProperty ("sampleName", sampleName, nullptr);
+    if (const auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
@@ -462,8 +542,113 @@ void PhogAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
-    apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    auto tree = juce::ValueTree::fromXml (*xml);
+    const auto path = tree.getProperty ("samplePath").toString();
+    const auto name = tree.getProperty ("sampleName").toString();
+    apvts.replaceState (tree);
     presets.restoreFromState();
+
+    if (path.isEmpty())
+        clearSample();
+    else if (path != samplePath || sample == nullptr)
+    {
+        if (! loadSample (juce::File (path)))
+        {
+            clearSample();
+            samplePath = path;              // gardé : on le retrouvera si le fichier revient
+            sampleName = name;
+            sampleMissing = true;
+        }
+    }
+}
+
+//==============================================================================
+bool PhogAudioProcessor::loadSample (const juce::File& file, juce::String* error)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr)
+    {
+        if (error != nullptr) *error = file.existsAsFile() ? "Format not supported" : "File not found";
+        return false;
+    }
+    const auto maxLen = (juce::int64) (reader->sampleRate * 60.0);     // 60 s au plus
+    const int len = (int) juce::jlimit<juce::int64> (0, maxLen, reader->lengthInSamples);
+    if (len < 64)
+    {
+        if (error != nullptr) *error = "Sample too short";
+        return false;
+    }
+    juce::AudioBuffer<float> buf ((int) juce::jmin (2u, reader->numChannels), len);
+    reader->read (&buf, 0, len, 0, true, buf.getNumChannels() > 1);
+
+    auto data = std::make_shared<phog::Sample>();
+    data->sampleRate = reader->sampleRate > 0 ? reader->sampleRate : 48000.0;
+    const float peak = juce::jmax (1.0e-6f, buf.getMagnitude (0, len));
+    const float g = 0.9f / peak;                                         // crête à -1 dBFS
+    data->L.assign (buf.getReadPointer (0), buf.getReadPointer (0) + len);
+    for (auto& x : data->L) x *= g;
+    if (buf.getNumChannels() > 1)
+    {
+        data->R.assign (buf.getReadPointer (1), buf.getReadPointer (1) + len);
+        for (auto& x : data->R) x *= g;
+    }
+    publishSample (data);
+    samplePath = file.getFullPathName();
+    sampleName = file.getFileNameWithoutExtension();
+    sampleMissing = false;
+    return true;
+}
+
+void PhogAudioProcessor::setSampleData (std::shared_ptr<phog::Sample> data, const juce::String& name)
+{
+    publishSample (std::move (data));
+    samplePath = {};
+    sampleName = name;
+    sampleMissing = false;
+}
+
+void PhogAudioProcessor::clearSample()
+{
+    publishSample (nullptr);
+    samplePath = {};
+    sampleName = {};
+    sampleMissing = false;
+}
+
+void PhogAudioProcessor::publishSample (std::shared_ptr<phog::Sample> data)
+{
+    if (sample != nullptr)
+        retired.push_back ({ sample, blocksDone.load() + 8 });
+    sample = std::move (data);
+    engine.setSample (sample.get());
+    computePeaks();
+    ++sampleGeneration;
+}
+
+void PhogAudioProcessor::computePeaks()
+{
+    const phog::Sample& s = sample != nullptr ? *sample : phog::Sample::builtin();
+    const int bins = 512, n = s.length();
+    peaks.assign ((size_t) bins * 2, 0.0f);
+    for (int b = 0; b < bins && n > 0; ++b)
+    {
+        const int from = (int) ((juce::int64) b * n / bins), to = juce::jmax (from + 1, (int) ((juce::int64) (b + 1) * n / bins));
+        float lo = 0.0f, hi = 0.0f;
+        for (int i = from; i < to && i < n; ++i)
+        {
+            const float v = s.R.size() == s.L.size() ? 0.5f * (s.L[(size_t) i] + s.R[(size_t) i]) : s.L[(size_t) i];
+            lo = juce::jmin (lo, v); hi = juce::jmax (hi, v);
+        }
+        peaks[(size_t) b * 2] = lo;
+        peaks[(size_t) b * 2 + 1] = hi;
+    }
+}
+
+void PhogAudioProcessor::timerCallback()
+{
+    // libère les anciens samples quand le fil audio ne peut plus les lire
+    const auto done = blocksDone.load();
+    retired.erase (std::remove_if (retired.begin(), retired.end(), [done] (const Retired& r) { return done >= r.after; }), retired.end());
 }
 
 juce::AudioProcessorEditor* PhogAudioProcessor::createEditor()

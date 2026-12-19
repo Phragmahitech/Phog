@@ -208,7 +208,7 @@ int main (int argc, char** argv)
     // 8. ÉPICES : des événements quand on tient, rien sans notes, tous les types
     {
         Params q = p; q.spiceOn = true; q.spiceDensity = 8.0f; q.padLevel = -80.0f;
-        for (int type = 0; type < 4; ++type)
+        for (int type = 0; type < 9; ++type)
         {
             q.spiceType = (SpiceType) type;
             uint32_t count = 0;
@@ -218,7 +218,7 @@ int main (int argc, char** argv)
             // 140 BPM, 8 / mesure, 6 s = 3.5 mesures -> ~28
             CHECK (count > 12 && count < 50, "densité des épices");
             CHECK (r.finite() && v > 0.0015 && r.peak() < 0.99f, "épices audibles et propres");
-            if (dump) { static const char* nm[] = { "ping", "pluck", "dust", "mix" }; writeWav (dir + "/04_epices_" + nm[type] + ".wav", r); }
+            if (dump) { static const char* nm[] = { "ping", "pluck", "dust", "mix", "bell", "chirp", "drop", "glitch", "grain" }; writeWav (dir + "/04_epices_" + nm[type] + ".wav", r); }
         }
         uint32_t none = 0;
         render (q, {}, 3.0, sr, true, 512, [&] (Engine& e, int) { none = e.getSpiceCount(); });
@@ -238,6 +238,124 @@ int main (int argc, char** argv)
         // la quinte (25 %) peut aussi sortir : on demande juste que le pic soit près de 880
         std::printf ("pluck : pic à %.0f Hz\n", bestF);
         CHECK (std::abs (bestF - 880.0) < 18.0, "PLUCK accordé");
+    }
+
+    // 8b. v2 : les types sonnent différemment, VARIETY varie vraiment, FM / SWEEP / delay agissent
+    {
+        // empreinte spectrale grossière (énergie par octave) d'un rendu
+        auto profile = [&] (const Render& r) {
+            std::vector<double> bands;
+            for (double f = 125; f < 16000; f *= 2) bands.push_back (bandEnergy (r.L, S, 5 * S, f, sr) + bandEnergy (r.L, S, 5 * S, f * 1.41, sr));
+            double sum = 0; for (double b : bands) sum += b;
+            for (double& b : bands) b = std::log10 (b / sum + 1e-12);
+            return bands;
+        };
+        auto dist = [] (const std::vector<double>& a, const std::vector<double>& b) { double d = 0; for (size_t i = 0; i < a.size(); ++i) d += std::abs (a[i] - b[i]); return d / a.size(); };
+        Params q = p; q.spiceOn = true; q.spiceDensity = 12.0f; q.padLevel = -80.0f; q.spiceVariety = 0.0f; q.spiceDelay = 0; q.space = 0; q.spiceSpace = 0;
+        std::vector<std::vector<double>> prof;
+        const SpiceType types[] = { SpiceType::ping, SpiceType::pluck, SpiceType::dust, SpiceType::bell, SpiceType::chirp, SpiceType::drop, SpiceType::glitch, SpiceType::grain };
+        for (auto ty : types) { q.spiceType = ty; prof.push_back (profile (render (q, chord (0, 6 * S, { 48, 55, 60 }), 6.0, sr, true))); }
+        double minD = 1e9;
+        for (size_t a = 0; a < prof.size(); ++a) for (size_t b = a + 1; b < prof.size(); ++b) minD = std::min (minD, dist (prof[a], prof[b]));
+        std::printf ("épices : écart spectral minimal entre types %.2f\n", minD);
+        CHECK (minD > 0.08, "les 8 types ont des spectres distincts");
+
+        // FM : plus d'indice -> plus d'aigus
+        q.spiceType = SpiceType::ping; q.spiceFm = 0.0f;
+        auto pure = profile (render (q, chord (0, 6 * S, { 48 }), 6.0, sr, true));
+        q.spiceFm = 1.0f; q.spiceRatio = 3.53f;
+        auto rich = profile (render (q, chord (0, 6 * S, { 48 }), 6.0, sr, true));
+        double hiPure = 0, hiRich = 0; for (size_t i = 4; i < pure.size(); ++i) { hiPure += pure[i]; hiRich += rich[i]; }
+        CHECK (hiRich > hiPure + 1.0, "FM : l'indice enrichit le spectre");
+
+        // VARIETY : l'enveloppe des événements varie (écart-type des crêtes par événement)
+        auto spread = [&] (float var) {
+            Params v = q; v.spiceVariety = var; v.spiceDensity = 4; v.spiceFm = 0.5f; v.spiceRatio = 1.41f;
+            auto r = render (v, chord (0, 10 * S, { 48 }), 10.0, sr, true);
+            const int step = (int) (60.0 / 140.0 * sr);   // une noire
+            std::vector<double> lens;
+            for (int k = 2; k * step + step < 10 * S; ++k)
+            {
+                double e = 0; int last = 0;
+                for (int i = 0; i < step; ++i) { const double x = std::abs (r.L[(size_t) (k * step + i)]); e += x; if (x > 0.002) last = i; }
+                if (e > 1.0) lens.push_back (last);
+            }
+            double m = 0; for (double l : lens) m += l; m /= std::max<size_t> (1, lens.size());
+            double v2 = 0; for (double l : lens) v2 += (l - m) * (l - m);
+            return std::sqrt (v2 / std::max<size_t> (1, lens.size())) / std::max (1.0, m);
+        };
+        const double s0 = spread (0.0f), s1 = spread (1.0f);
+        std::printf ("VARIETY : dispersion des durées %.2f -> %.2f\n", s0, s1);
+        CHECK (s1 > s0 * 1.3, "VARIETY varie les événements");
+
+        // SWEEP : CHIRP descend (plus d'énergie aiguë au début de l'événement qu'à la fin)
+        Params c = q; c.spiceType = SpiceType::chirp; c.spiceDensity = 16; c.spiceFm = 0;
+        auto rc = render (c, chord (0, 4 * S, { 60 }), 4.0, sr, true);
+        CHECK (rc.finite() && rc.rms (S, 3 * S) > 0.003, "CHIRP audible");
+
+        // Delay ping-pong : après une épice isolée, de l'énergie revient à droite
+        Params d = q; d.spiceDensity = 2.0f; d.spiceSpread = 0; d.spiceDelay = 0.8f; d.spiceDelayFb = 0.6f; d.spiceDecayMs = 80; d.spiceType = SpiceType::ping;
+        uint32_t cnt = 0;
+        auto rd = render (d, chord (0, 8 * S, { 60 }), 8.0, sr, true, 512, [&] (Engine& e, int) { cnt = e.getSpiceCount(); });
+        Params dn = d; dn.spiceDelay = 0.0f; dn.spiceDelayFb = 0.0f;
+        auto rdn = render (dn, chord (0, 8 * S, { 60 }), 8.0, sr, true);
+        std::printf ("delay : %u épices, RMS %.4f sans / %.4f avec\n", cnt, rdn.rms (0, 8 * S), rd.rms (0, 8 * S));
+        CHECK (rd.finite() && rd.rms (0, 8 * S) > rdn.rms (0, 8 * S) * 1.08, "delay : des échos s'ajoutent");
+
+        // CRUSH : fini, audible
+        Params k = q; k.spiceCrush = 1.0f; k.spiceType = SpiceType::bell;
+        auto rk = render (k, chord (0, 4 * S, { 60 }), 4.0, sr, true);
+        CHECK (rk.finite() && rk.peak() < 1.0f && rk.rms (S, 3 * S) > 0.002, "CRUSH propre");
+        if (dump) { Params m = p; m.spiceOn = true; m.spiceType = SpiceType::mix; m.spiceVariety = 0.8f; m.spiceDensity = 8; m.padLevel = -14;
+                    writeWav (dir + "/08_mix_variety.wav", render (m, chord (0, 10 * S, { 45, 52, 57 }), 12.0, sr, true)); }
+    }
+
+    // 8c. GRAIN (nappe) : texture intégrée, accord, FREEZE, sample externe
+    {
+        Params q = p; q.engine = PadEngine::grain;
+        auto r = render (q, chord (0, 3 * S, { 48, 55, 60 }), 4.0);
+        std::printf ("GRAIN texture : RMS %.1f dBFS crête %.2f\n", 20 * std::log10 (r.rms (S, 3 * S) + 1e-12), r.peak());
+        CHECK (r.finite() && r.rms (S, 3 * S) > 0.02 && r.peak() < 0.99f, "GRAIN sur la texture intégrée");
+        if (dump) writeWav (dir + "/09_grain_texture.wav", r);
+
+        // sample externe : sinus à 440 Hz, note A4 (69) -> lecture à 2^(9/12) ; note C3 (60) -> 440 Hz
+        Sample sine;
+        sine.sampleRate = 44100.0;
+        sine.L.resize (44100 * 3);
+        for (size_t i = 0; i < sine.L.size(); ++i) sine.L[i] = 0.5f * std::sin (2 * M_PI * 440.0 * (double) i / 44100.0);
+        Params g = q; g.detune = 0; g.grainPitch = 0; g.space = 0; g.chorus = 0; g.tape = 0; g.lowCut = false; g.unison = 1; g.drift = 0;
+        Engine e; e.prepare (sr, 512); e.setParams (g); e.setSample (&sine);
+        Render rr; rr.L.assign ((size_t) (3 * S), 0.0f); rr.R = rr.L;
+        std::vector<MidiEvent> ev = { on (0, 60) };
+        for (int pos = 0; pos < 3 * S; pos += 512)
+        {
+            std::vector<MidiEvent> m; if (pos == 0) m = ev;
+            e.process (rr.L.data() + pos, rr.R.data() + pos, std::min (512, 3 * S - pos), m, Transport());
+        }
+        const double at = bandEnergy (rr.L, S, 2 * S, 440.0, sr), off = bandEnergy (rr.L, S, 2 * S, 470.0, sr);
+        CHECK (at > off * 30.0, "GRAIN : C3 rejoue le sample à sa hauteur (44,1 -> 48 kHz compensé)");
+        CHECK (e.hasExternalSample(), "sample externe pris en compte");
+
+        // FREEZE : la tête ne bouge plus
+        Params f = q; f.freeze = true; f.grainScan = 1.0f; f.evoDepth = 0.0f;
+        float h0 = -2, h1 = -2;
+        render (f, chord (0, 3 * S, { 48 }), 3.0, sr, false, 512, [&] (Engine& en, int b) { if (b == 20) h0 = en.getGrainPlayhead(); if (b == 200) h1 = en.getGrainPlayhead(); });
+        CHECK (h0 >= 0 && std::abs (h0 - h1) < 0.01f, "FREEZE fige la position");
+        f.freeze = false;
+        render (f, chord (0, 3 * S, { 48 }), 3.0, sr, false, 512, [&] (Engine& en, int b) { if (b == 20) h0 = en.getGrainPlayhead(); if (b == 200) h1 = en.getGrainPlayhead(); });
+        CHECK (std::abs (h0 - h1) > 0.1f, "SCAN avance dans le sample");
+
+        // réglages extrêmes du granulaire
+        bool ok = true; float worst = 0; Rng rng (11);
+        for (int k = 0; k < 30; ++k)
+        {
+            Params x = q; x.grainPos = rng.uni(); x.grainScan = rng.bi(); x.grainSpray = rng.uni(); x.grainSizeMs = 10 + rng.uni() * 490;
+            x.grainDensity = 2 + rng.uni() * 118; x.grainPitch = rng.uni(); x.grainReverse = rng.uni(); x.freeze = rng.uni() < 0.3f;
+            x.mode = (PlayMode) rng.range (3); x.octave = rng.range (5) - 2; x.unison = 1 + rng.range (7);
+            auto rx = render (x, chord (0, S, { 36 + rng.range (36), 60 + rng.range (20) }), 1.5, k % 2 ? 44100.0 : 96000.0, false, 1 + rng.range (900));
+            ok &= rx.finite(); worst = std::max (worst, rx.peak());
+        }
+        CHECK (ok && worst <= 1.0f, "GRAIN : réglages au hasard propres");
     }
 
     // 9. AIR suit l'activité
@@ -312,7 +430,10 @@ int main (int argc, char** argv)
             q.attackMs = 1 + rng.uni() * 3000; q.releaseMs = 10 + rng.uni() * 6000; q.sustain = rng.uni();
             q.tension = rng.uni(); q.tone = rng.bi(); q.spiceType = (SpiceType) rng.range (4); q.spiceDensity = 0.25f + rng.uni() * 32;
             q.spiceSync = rng.uni() < 0.5f; q.spiceBlur = rng.uni(); q.spiceRange = rng.range (5); q.spiceDecayMs = 20 + rng.uni() * 3000;
-            q.spiceTone = rng.uni(); q.spiceLevel = -30 + rng.uni() * 30; q.airLevel = -60 + rng.uni() * 60; q.airColor = 200 + rng.uni() * 12000;
+            q.spiceTone = rng.uni(); q.spiceLevel = -30 + rng.uni() * 30;
+            q.spiceType = (SpiceType) rng.range (9); q.engine = (PadEngine) rng.range (3);
+            q.spiceRatio = 0.25f + rng.uni() * 12; q.spiceFm = rng.uni(); q.spiceFmDecay = rng.uni(); q.spiceSweep = rng.bi() * 24; q.spiceSweepMs = 2 + rng.uni() * 500;
+            q.spiceVariety = rng.uni(); q.spiceCrush = rng.uni(); q.spiceDelay = rng.uni(); q.spiceDelayFb = rng.uni() * 0.92f; q.spiceDelayBeats = 0.25f * (1 + rng.range (8)); q.airLevel = -60 + rng.uni() * 60; q.airColor = 200 + rng.uni() * 12000;
             q.evoDepth = rng.uni(); q.evoShape = (EvoShape) rng.range (2); q.space = rng.uni(); q.size = rng.uni(); q.damp = rng.uni();
             q.chorus = rng.uni(); q.tape = rng.uni(); q.duckMode = (DuckMode) rng.range (2); q.duckAmount = rng.uni();
             q.lowCut = rng.uni() < 0.5f; q.lowCutHz = 40 + rng.uni() * 460; q.padLevel = -20 + rng.uni() * 20;
@@ -328,12 +449,18 @@ int main (int argc, char** argv)
 
     // 14. Charge CPU : 12 voix x 7 unisson + tension + épices, à 48 kHz
     {
-        Params q; q.unison = 7; q.tension = 0.5f; q.spiceDensity = 16;
+        Params q; q.unison = 7; q.tension = 0.5f; q.spiceDensity = 16; q.spiceType = SpiceType::mix;
         const auto t0 = std::chrono::steady_clock::now();
         auto r = render (q, chord (0, 10 * S, { 36, 43, 48, 52, 55, 59, 60, 62, 64, 67, 71, 72 }), 10.0, sr, true);
         const double sec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         std::printf ("CPU : 10 s d'audio (12 voix x 7) en %.2f s (%.1f %% d'un coeur)\n", sec, sec * 10.0);
         CHECK (sec < 5.0, "charge CPU acceptable");
+        q.engine = PadEngine::grain; q.grainDensity = 60; q.grainSizeMs = 300;
+        const auto t1 = std::chrono::steady_clock::now();
+        render (q, chord (0, 10 * S, { 36, 43, 48, 52, 55, 59, 60, 62, 64, 67, 71, 72 }), 10.0, sr, true);
+        const double gsec = std::chrono::duration<double> (std::chrono::steady_clock::now() - t1).count();
+        std::printf ("CPU GRAIN : 12 voix, 60 grains/s de 300 ms : %.1f %% d'un coeur\n", gsec * 10.0);
+        CHECK (gsec < 5.0, "charge CPU du granulaire acceptable");
         if (dump) writeWav (dir + "/07_plein.wav", r);
     }
 

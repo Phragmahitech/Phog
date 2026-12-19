@@ -17,7 +17,7 @@ endif()
 # Windows : runtime C++ lié en statique -> aucun "Visual C++ Redistributable" à installer
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Phog VERSION 1.0.0 LANGUAGES C CXX)
+project(Phog VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,13 +70,13 @@ target_compile_definitions(Phog PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    
+    JUCE_USE_MP3AUDIOFORMAT=1
     PHOG_VERSION="${PROJECT_VERSION}")
 
 target_link_libraries(Phog
     PRIVATE
         juce::juce_audio_processors
-        
+        juce::juce_audio_formats
         PhogAssets
     PUBLIC
         juce::juce_recommended_config_flags
@@ -100,11 +100,11 @@ if(PHOG_BUILD_TESTS)
         Tests/PluginTests.cpp
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp)
-    target_compile_definitions(PhogPluginTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 
+    target_compile_definitions(PhogPluginTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_USE_MP3AUDIOFORMAT=1
         PHOG_VERSION="${PROJECT_VERSION}")
     target_link_libraries(PhogPluginTests PRIVATE
         juce::juce_audio_processors
-        
+        juce::juce_audio_formats
         PhogAssets
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

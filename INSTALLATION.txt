@@ -1,4 +1,4 @@
-Phog by Phragma - installation
+Phog 2 by Phragma - installation
 ==============================
 
 macOS (Apple Silicon et Intel, macOS 10.13 ou plus recent)
@@ -27,9 +27,24 @@ MACROS     TENSION : ajoute un intervalle de plus en plus dissonant
 PAD        WAVE : 8 formes (SINE > TRI > SAW > SQUARE > PULSE > ORGAN > GLASS > VOX),
            POSITION glisse de l'une a l'autre. NOISE : bruit dans 4 resonateurs
            accordes, FOCUS = finesse des resonances, POSITION = brillance.
+           GRAIN : nuage de grains tire d'un sample (panneau GRAIN).
            12 voix, UNISON jusqu'a 7, DRIFT = instabilite analogique.
-SPICES     Petits evenements tant que des notes sont tenues : PING (FM metallique),
-           PLUCK (corde), DUST (craquements), MIX. DENSITY = evenements par mesure,
+GRAIN      Glisse un fichier (wav, aiff, flac, ogg, mp3, 60 s max) sur la forme
+           d'onde, ou LOAD. Sans sample : texture integree. Le sample est joue a sa
+           hauteur sur C3. POSITION : ou lire (clic sur la forme d'onde), SCAN : la
+           tete avance (ou recule), SPRAY : dispersion, SIZE / DENSITY : taille et
+           nombre de grains, PITCH : grains a l'octave / la quinte, REVERSE : grains
+           a l'envers. FREEZE : fige la lecture sur POSITION (l'EVOLUTION la bouge).
+           Le projet garde le CHEMIN du fichier : ne le deplace pas (sinon MISSING).
+SPICES     Petits evenements tant que des notes sont tenues : PING (FM 2 op.),
+           PLUCK (corde), DUST (craquements), BELL (FM 3 op., cloche), CHIRP (laser
+           qui plonge), DROP (goutte qui remonte), GLITCH (carre/bruit hache, 3 bits),
+           GRAIN (morceau du sample), MIX (tire un type a chaque fois).
+           VARIETY : chaque evenement tire son decay, sa FM, son balayage, son timbre
+           autour des reglages. FM RATIO / FM / FM ENV : PING, BELL, CHIRP (et MIX).
+           SWEEP : depart au-dessus (+) ou au-dessous (-) de la note, SWEEP TIME : vitesse.
+           CRUSH : sous-echantillonnage + bits. DELAY ping-pong cale au tempo
+           (TIME, FEEDBACK, DELAY = mix). DENSITY = evenements par mesure,
            SYNC = cale sur la grille (BLUR = flou du placement), RANGE = octaves
            au-dessus de la nappe, SPACE = envoi reverb propre aux epices.
 AIR        Souffle filtre qui suit la nappe.

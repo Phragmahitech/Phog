@@ -237,10 +237,90 @@ struct Adsr
 
 //==============================================================================
 enum class PlayMode { tuned = 0, drone = 1, untuned = 2 };
-enum class PadEngine { wave = 0, noise = 1 };
-enum class SpiceType { ping = 0, pluck = 1, dust = 2, mix = 3 };
+enum class PadEngine { wave = 0, noise = 1, grain = 2 };
+/** Ordre fixe (les projets gardent l'index) : les types v2 viennent après MIX. */
+enum class SpiceType { ping = 0, pluck = 1, dust = 2, mix = 3, bell = 4, chirp = 5, drop = 6, glitch = 7, grain = 8 };
 enum class EvoShape { wander = 0, cycle = 1 };
 enum class DuckMode { off = 0, steps = 1, sidechain = 2 };
+
+/** Un sample pour le granulaire (racine : C3 = note 60). */
+struct Sample
+{
+    std::vector<float> L, R;
+    double sampleRate = 48000.0;
+    int length() const noexcept { return (int) L.size(); }
+    float read (const std::vector<float>& ch, double pos) const noexcept
+    {
+        const int n = (int) ch.size();
+        if (n < 2) return 0.0f;
+        pos = std::fmod (pos, (double) n);
+        if (pos < 0.0) pos += (double) n;
+        const int i = (int) pos;
+        const float f = (float) (pos - (double) i);
+        const float a = ch[(size_t) i], b = ch[(size_t) ((i + 1) % n)];
+        return a + f * (b - a);
+    }
+
+    /** Texture intégrée (quand aucun sample n'est chargé) : voix vocales et vitreuses accordées sur C3,
+        souffle résonant, le tout qui évolue sur 8 secondes. */
+    static const Sample& builtin()
+    {
+        static const Sample t = makeTexture();
+        return t;
+    }
+
+    static Sample makeTexture()
+    {
+        Sample t;
+        t.sampleRate = 48000.0;
+        const int n = 8 * 48000;
+        t.L.assign ((size_t) n, 0.0f);
+        t.R.assign ((size_t) n, 0.0f);
+        const auto& tables = Wavetables::get();
+        Rng rng (0x7e47u);
+        const float f0 = 261.6256f / 2.0f;          // C3
+        const float ratios[] = { 1.0f, 2.0f, 1.5f, 3.0f, 4.0f };
+        std::array<float, 10> ph {};
+        for (auto& x : ph) x = rng.uni();
+        Svf res1, res2;
+        res1.set (f0 * 4.0f, 30.0f, 48000.0f);
+        res2.set (f0 * 6.0f, 30.0f, 48000.0f);
+        float peak = 1.0e-6f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float tt = (float) i / 48000.0f;
+            float l = 0.0f, r = 0.0f;
+            for (int k = 0; k < 5; ++k)
+            {
+                const float pos = 0.6f + 0.4f * std::sin (0.35f * tt + (float) k);
+                const float amp = (0.5f + 0.5f * std::sin (0.6f * tt * (1.0f + 0.3f * (float) k) + (float) k * 1.7f)) / (1.0f + (float) k * 0.6f);
+                for (int side = 0; side < 2; ++side)
+                {
+                    float& p = ph[(size_t) (k * 2 + side)];
+                    const float hz = f0 * ratios[k] * (1.0f + (side ? 0.0021f : -0.0019f));
+                    const float v = tables.read (pos, Wavetables::levelFor (hz, 48000.0f), p) * amp;
+                    p += hz / 48000.0f; if (p >= 1.0f) p -= 1.0f;
+                    (side ? r : l) += v;
+                }
+            }
+            const float nz = rng.bi() * (0.4f + 0.4f * std::sin (1.3f * tt));
+            res1.process (nz); res2.process (nz);
+            l += res1.bp * 0.6f; r += res2.bp * 0.6f;
+            // micro-événements (craquements doux)
+            if (rng.uni() < 0.00006f) { const int len = 200 + rng.range (800); const float a = 0.4f * rng.uni(); for (int j = 0; j < len && i + j < n; ++j) { const float e = a * std::exp (-(float) j / 120.0f) * rng.bi(); t.L[(size_t) (i + j)] += e; t.R[(size_t) (i + j)] += e * 0.7f; } }
+            t.L[(size_t) i] += l; t.R[(size_t) i] += r;
+        }
+        for (int i = 0; i < n; ++i) peak = std::max ({ peak, std::abs (t.L[(size_t) i]), std::abs (t.R[(size_t) i]) });
+        // fondu aux bords pour que la boucle ne claque pas
+        for (int i = 0; i < n; ++i)
+        {
+            const float edge = std::min (1.0f, std::min ((float) i, (float) (n - 1 - i)) / 2400.0f);
+            t.L[(size_t) i] *= 0.9f * edge / peak;
+            t.R[(size_t) i] *= 0.9f * edge / peak;
+        }
+        return t;
+    }
+};
 
 /** Tous les réglages, en unités réelles. */
 struct Params
@@ -261,6 +341,16 @@ struct Params
     float resonance = 0.15f;     // 0..1
     float attackMs = 1200.0f, decayMs = 2000.0f, sustain = 0.85f, releaseMs = 3500.0f;
 
+    // GRAIN (moteur de nappe)
+    float grainPos = 0.3f;       // 0..1 dans le sample
+    float grainScan = 0.1f;      // -1..1 (1 = vitesse réelle)
+    float grainSpray = 0.15f;    // 0..1
+    float grainSizeMs = 140.0f;
+    float grainDensity = 24.0f;  // grains par seconde et par voix
+    float grainPitch = 0.0f;     // 0..1 : grains à l'octave / la quinte
+    float grainReverse = 0.0f;   // 0..1 probabilité
+    bool freeze = false;
+
     // Macros
     float tension = 0.0f;        // 0..1
     float tone = 0.0f;           // -1 sombre .. +1 clair
@@ -277,6 +367,16 @@ struct Params
     float spiceSpread = 0.8f;    // 0..1
     float spiceLevel = -12.0f;   // dB
     float spiceSpace = 0.8f;     // 0..1 envoi reverb propre
+    float spiceRatio = 1.41f;    // rapport modulateur / porteuse (PING, BELL, CHIRP)
+    float spiceFm = 0.5f;        // 0..1 indice de modulation
+    float spiceFmDecay = 0.35f;  // 0..1 durée de l'indice (relative au decay)
+    float spiceSweep = 0.0f;     // demi-tons : départ au-dessus (+) ou au-dessous (-) de la note
+    float spiceSweepMs = 60.0f;
+    float spiceVariety = 0.3f;   // 0..1 : chaque événement tire ses réglages autour des valeurs
+    float spiceCrush = 0.0f;     // 0..1
+    float spiceDelay = 0.2f;     // 0..1 mix du delay ping-pong
+    float spiceDelayBeats = 0.75f;
+    float spiceDelayFb = 0.45f;
 
     // AIR
     float airLevel = -30.0f;     // dB
@@ -349,6 +449,13 @@ struct PadVoice
     int numOsc = 1, numT = 0;
     float tGain = 0.0f, oscGain = 1.0f;
 
+    // GRAIN
+    struct Grain { bool active = false; double pos = 0.0; double inc = 1.0; int age = 0, len = 1; float panL = 0.7f, panR = 0.7f; };
+    static constexpr int maxGrains = 48;
+    std::array<Grain, maxGrains> grains {};
+    double playhead = 0.0;
+    float grainTimer = 0.0f, grainRate = 1.0f;
+
     bool active() const noexcept { return env.active(); }
 };
 
@@ -359,16 +466,26 @@ struct SpiceVoice
     SpiceType type = SpiceType::ping;
     float freq = 440.0f, amp = 0.0f, ampCoef = 0.999f, attack = 0.0f, attackStep = 0.05f;
     float panL = 0.7f, panR = 0.7f;
-    // PING
-    float carPhase = 0.0f, modPhase = 0.0f, carInc = 0.0f, modInc = 0.0f, index = 0.0f, indexCoef = 0.999f;
+    // hauteur : balayage exponentiel vers la note
+    float baseInc = 0.01f, sweepSt = 0.0f, sweepEnv = 0.0f, sweepCoef = 0.99f;
+    // FM (PING, BELL, CHIRP)
+    float carPhase = 0.0f, modPhase = 0.0f, mod2Phase = 0.0f, modRatio = 1.41f, mod2Ratio = 3.53f;
+    float index = 0.0f, index2 = 0.0f, indexCoef = 0.999f;
     // PLUCK
     std::vector<float> line;
     int linePos = 0, exciteLeft = 0;
     float lineDelay = 100.0f, loopGain = 0.99f, damp = 0.5f, last = 0.0f;
     OnePole excite;
-    // DUST
+    // DUST / DROP
     Svf band;
     int burstLeft = 0, clicksLeft = 0, clickGap = 0, clickTimer = 0;
+    // GLITCH
+    float hold = 0.0f, noiseMix = 0.3f;
+    int holdLeft = 0, holdPeriod = 4, gateLeft = 0, gatePeriod = 1000;
+    bool gateOn = true;
+    // GRAIN
+    double gPos = 0.0, gInc = 1.0;
+    int gAge = 0, gLen = 1000;
 };
 
 //==============================================================================
@@ -488,7 +605,28 @@ class Engine
 public:
     static constexpr int numVoices = 12, numSpices = 16, blockSize = 32;
 
-    Engine() : tables (Wavetables::get()) {}
+    Engine() : tables (Wavetables::get()), texture (Sample::builtin())
+    {
+        for (int i = 0; i < hannSize; ++i)
+            hann[(size_t) i] = 0.5f - 0.5f * std::cos (twoPi * (float) i / (float) (hannSize - 1));
+        hann[(size_t) hannSize] = 0.0f;
+    }
+
+    /** Sample du granulaire (nullptr : texture intégrée). Appelé depuis un autre fil : le sample doit
+        rester vivant tant que le moteur peut le lire (voir le processeur). */
+    void setSample (const Sample* sample) noexcept   { external.store (sample); }
+    bool hasExternalSample() const noexcept          { return external.load() != nullptr; }
+    /** Position de lecture du granulaire (0..1) de la voix la plus récente, pour l'écran ; -1 si aucune. */
+    float getGrainPlayhead() const noexcept
+    {
+        const PadVoice* best = nullptr;
+        for (auto& v : voices) if (v.active() && (best == nullptr || v.age > best->age)) best = &v;
+        const Sample* smp = current != nullptr ? current : &texture;
+        if (best == nullptr || smp->length() < 2) return -1.0f;
+        double ph = std::fmod (best->playhead, (double) smp->length());
+        if (ph < 0) ph += smp->length();
+        return (float) (ph / smp->length());
+    }
 
     void prepare (double sampleRate, int maxBlock)
     {
@@ -502,6 +640,8 @@ public:
         const int lineLen = (int) (sr / 30.0f) + 8;
         for (auto& s : spices)
             s.line.assign ((size_t) lineLen, 0.0f);
+        delayL.assign ((size_t) (2.5f * sr) + 8, 0.0f);
+        delayR.assign ((size_t) (2.5f * sr) + 8, 0.0f);
         reset();
     }
 
@@ -509,6 +649,10 @@ public:
     {
         for (auto& v : voices) { v.env = Adsr(); v.note = -1; v.held = v.released = false; v.filterL.reset(); v.filterR.reset(); }
         for (auto& s : spices) s.active = false;
+        for (auto& v : voices) for (auto& g : v.grains) g.active = false;
+        std::fill (delayL.begin(), delayL.end(), 0.0f);
+        std::fill (delayR.begin(), delayR.end(), 0.0f);
+        delayPos = 0; delayDampL.z = delayDampR.z = 0.0f; crushHoldL = crushHoldR = 0.0f; crushCount = 0;
         reverb.reset();
         chorusL.reset(); chorusR.reset(); tapeL.reset(); tapeR.reset();
         for (auto& f : lowCutL) f.reset();
@@ -641,6 +785,14 @@ private:
             for (auto& r : v.resL) r.reset();
             for (auto& r : v.resR) r.reset();
         }
+        if (fresh)
+        {
+            const Sample* smp = external.load();
+            if (smp == nullptr || smp->length() < 2) smp = &texture;
+            v.playhead = (double) modGrainPos * smp->length();
+            v.grainTimer = 0.0f;
+            for (auto& g : v.grains) g.active = false;
+        }
         v.env.set (params.attackMs, params.decayMs, params.sustain, params.releaseMs, sr);
         v.env.noteOn();
         configureVoice (v);
@@ -707,8 +859,12 @@ private:
             evoValue = evoCurrent;
         }
 
+        current = external.load();
+        if (current == nullptr || current->length() < 2) current = &texture;
+
         // Paramètres dépendants de l'ÉVOLUTION et des macros
         const float e = evoValue * params.evoDepth;
+        modGrainPos = clampf (params.grainPos + 0.25f * e, 0.0f, 1.0f);
         modPosition = clampf (params.position + 0.35f * e, 0.0f, 1.0f);
         modCutoff = clampf (params.cutoff * std::exp2 (2.0f * e + 1.5f * params.tone), 40.0f, 20000.0f);
         modWidth = clampf (params.width * (1.0f + 0.4f * e), 0.0f, 1.0f);
@@ -813,6 +969,9 @@ private:
             v.resGain[(size_t) r] = w * 0.7f / std::sqrt (std::max (1.0e-4f, twoPi * clampf (hz, 20.0f, sr * 0.45f) * q / sr));
         }
 
+        // GRAIN : vitesse de lecture (racine C3) ; en UNTUNED la note ne compte plus
+        v.grainRate = untuned ? std::exp2 ((float) params.octave) : std::exp2 ((baseNote - 60.0f) / 12.0f);
+
         const float q2 = 0.6f + params.resonance * 8.0f;
         v.filterL.set (modCutoff, q2, sr);
         v.filterR.set (modCutoff, q2, sr);
@@ -841,6 +1000,7 @@ private:
         for (auto& s : spices)
             if (s.active)
                 renderSpice (s, spL.data(), spR.data(), n, spGain);
+        processSpiceBus (spL.data(), spR.data(), n);
 
         // activité (pour l'AIR)
         const float actCoef = std::exp (-(float) n / (0.05f * sr));
@@ -952,12 +1112,78 @@ private:
     void renderVoice (PadVoice& v, float* L, float* R, int n, float gain)
     {
         const bool noise = params.engine == PadEngine::noise;
+        const bool grain = params.engine == PadEngine::grain;
         const float g = gain * v.velocity;
+
+        // GRAIN : réglages du bloc
+        const Sample& smp = *current;
+        const int smpLen = std::max (2, smp.length());
+        const double srRatio = smp.sampleRate / (double) sr;
+        const float grainLen = std::max (0.005f, params.grainSizeMs * 0.001f) * sr;
+        const float interval = sr / std::max (1.0f, params.grainDensity);
+        const float overlap = std::max (1.0f, params.grainDensity * params.grainSizeMs * 0.001f);
+        const float grainGain = 3.6f / std::sqrt (overlap);
+        const double sprayFrames = std::min ((double) smpLen * 0.5, (double) params.grainSpray * 2.0 * smp.sampleRate);
+        const double scanStep = params.freeze ? 0.0 : (double) params.grainScan * srRatio;
+        const bool stereo = smp.R.size() == smp.L.size();
+        const bool untuned = params.mode == PlayMode::untuned;
+
         for (int i = 0; i < n; ++i)
         {
             const float env = v.env.next();
             float sl = 0.0f, sr_ = 0.0f;
-            if (! noise)
+            if (grain)
+            {
+                if (params.freeze)
+                    v.playhead = (double) modGrainPos * smpLen;
+                else
+                    v.playhead += scanStep;
+
+                v.grainTimer -= 1.0f;
+                if (v.grainTimer <= 0.0f)
+                {
+                    v.grainTimer += interval * (0.6f + 0.8f * rng.uni());
+                    for (auto& gr : v.grains)
+                        if (! gr.active)
+                        {
+                            gr.active = true;
+                            gr.age = 0;
+                            gr.len = std::max (16, (int) (grainLen * (0.75f + 0.5f * rng.uni())));
+                            float semis = (params.detune * 0.6f * rng.bi()) / 100.0f;
+                            if (rng.uni() < params.grainPitch)
+                            {
+                                static const float jumps[] = { 12.0f, -12.0f, 7.0f, 19.0f, 24.0f };
+                                semis += jumps[rng.range (params.grainPitch > 0.6f ? 5 : 2)];
+                            }
+                            if (untuned) semis += 7.0f * rng.bi() * params.drift;
+                            gr.inc = (double) v.grainRate * srRatio * (double) std::exp2 (semis / 12.0f);
+                            gr.pos = v.playhead + sprayFrames * (double) rng.bi();
+                            if (rng.uni() < params.grainReverse)
+                            {
+                                gr.pos += gr.inc * gr.len;
+                                gr.inc = -gr.inc;
+                            }
+                            const float pan = rng.bi() * modWidth;
+                            gr.panL = std::cos ((pan + 1.0f) * pi * 0.25f);
+                            gr.panR = std::sin ((pan + 1.0f) * pi * 0.25f);
+                            break;
+                        }
+                }
+
+                for (auto& gr : v.grains)
+                {
+                    if (! gr.active) continue;
+                    const float w = hann[(size_t) ((gr.age * hannSize) / gr.len)];
+                    const float a = smp.read (smp.L, gr.pos) * w;
+                    const float b = stereo ? smp.read (smp.R, gr.pos) * w : a;
+                    sl += (a * 0.8f + b * 0.2f) * gr.panL;
+                    sr_ += (b * 0.8f + a * 0.2f) * gr.panR;
+                    gr.pos += gr.inc;
+                    if (++gr.age >= gr.len) gr.active = false;
+                }
+                sl *= grainGain; sr_ *= grainGain;
+            }
+            else if (! noise)
             {
                 for (int o = 0; o < v.numOsc; ++o)
                 {
@@ -1090,27 +1316,38 @@ private:
         }
         auto& sp = *s;
 
+        // VARIETY : chaque événement s'écarte des réglages
+        const float var = clampf (params.spiceVariety, 0.0f, 1.0f);
+        auto vary = [this, var] (float amount) { return rng.bi() * var * amount; };
+
         const int range = std::clamp (params.spiceRange, 0, 4);
         float hz;
+        float note = 60.0f;
         if (params.mode == PlayMode::untuned)
         {
             const float lo = std::log (250.0f), hi = std::log (250.0f * std::exp2 ((float) range + 2.0f));
             hz = std::exp (lo + rng.uni() * (hi - lo));
             lastSpiceHeight = (std::log (hz) - lo) / std::max (0.01f, hi - lo);
+            note = 69.0f + 12.0f * std::log2 (hz / 440.0f);
         }
         else
         {
-            const int note = notes[(size_t) rng.range (count)];
+            const int base = notes[(size_t) rng.range (count)];
             const int oct = rng.range (range + 1);
             const float fifth = rng.uni() < 0.25f ? 7.0f : 0.0f;
-            hz = noteToHz ((float) note + 12.0f + 12.0f * (float) (oct + params.octave) + fifth);
+            note = (float) base + 12.0f + 12.0f * (float) (oct + params.octave) + fifth;
+            hz = noteToHz (note);
             lastSpiceHeight = range > 0 ? (float) oct / (float) range : 0.5f;
         }
         hz = clampf (hz, 40.0f, sr * 0.4f);
 
         SpiceType type = params.spiceType;
         if (type == SpiceType::mix)
-            type = (SpiceType) rng.range (3);
+        {
+            static const SpiceType all[] = { SpiceType::ping, SpiceType::pluck, SpiceType::dust, SpiceType::bell,
+                                             SpiceType::chirp, SpiceType::drop, SpiceType::glitch, SpiceType::grain };
+            type = all[rng.range (8)];
+        }
 
         sp.active = true;
         sp.type = type;
@@ -1120,44 +1357,97 @@ private:
         lastSpicePan = pan;
         sp.panL = std::cos ((pan + 1.0f) * pi * 0.25f) * vel;
         sp.panR = std::sin ((pan + 1.0f) * pi * 0.25f) * vel;
-        const float decay = std::max (0.01f, params.spiceDecayMs * 0.001f);
+        const float decay = std::max (0.01f, params.spiceDecayMs * 0.001f * std::exp2 (vary (1.5f)));
+        const float tone = clampf (params.spiceTone + vary (0.3f), 0.0f, 1.0f);
         sp.amp = 1.0f;
         sp.attack = 0.0f;
         sp.attackStep = 1.0f / (0.001f * sr);
 
+        // Hauteur : balayage vers la note (SWEEP de l'utilisateur + celui du type)
+        float sweep = params.spiceSweep + vary (12.0f);
+        float sweepMs = std::max (2.0f, params.spiceSweepMs * std::exp2 (vary (1.0f)));
+        if (type == SpiceType::chirp) { sweep += 30.0f; sweepMs *= 0.7f; }
+        if (type == SpiceType::drop)  { sweep -= 16.0f; sweepMs = std::min (sweepMs, 40.0f); }
+        sp.baseInc = hz / sr;
+        sp.sweepSt = sweep;
+        sp.sweepEnv = 1.0f;
+        sp.sweepCoef = std::exp (-1.0f / (sweepMs * 0.001f * sr / 3.0f));
+
+        // FM
+        static const float altRatios[] = { 1.0f, 2.0f, 0.5f, 1.5f, 2.76f, 3.53f, 5.19f, 7.0f };
+        float ratio = std::max (0.25f, params.spiceRatio);
+        if (rng.uni() < var * 0.7f) ratio = altRatios[rng.range (8)];
+        sp.modRatio = ratio;
+        sp.mod2Ratio = ratio * (2.31f + vary (0.8f));
+        const float fm = clampf (params.spiceFm + vary (0.4f), 0.0f, 1.0f);
+        sp.index = fm * 9.0f * (0.6f + 0.6f * tone);
+        sp.index2 = fm * 3.0f;
+        const float fmDecay = std::max (0.005f, decay * (0.08f + 1.2f * params.spiceFmDecay));
+        sp.indexCoef = std::exp (-6.9f / (fmDecay * sr));
+        sp.carPhase = sp.modPhase = sp.mod2Phase = 0.0f;
+
         switch (type)
         {
             case SpiceType::ping:
-            {
-                static const float ratios[] = { 1.41f, 2.76f, 3.5f, 0.5f, 5.19f };
-                sp.carPhase = 0.0f; sp.modPhase = 0.0f;
-                sp.carInc = hz / sr;
-                sp.modInc = hz * ratios[rng.range (5)] / sr;
-                sp.index = 1.0f + params.spiceTone * 6.0f;
-                sp.indexCoef = std::exp (-6.9f / (decay * 0.35f * sr));
                 sp.ampCoef = std::exp (-6.9f / (decay * sr));
                 break;
-            }
+            case SpiceType::bell:
+                sp.ampCoef = std::exp (-6.9f / (decay * 1.8f * sr));
+                sp.indexCoef = std::exp (-6.9f / (fmDecay * 1.6f * sr));
+                break;
+            case SpiceType::chirp:
+                sp.index *= 0.35f;
+                sp.ampCoef = std::exp (-6.9f / (decay * 0.5f * sr));
+                break;
+            case SpiceType::drop:
+                sp.index = 0.0f;
+                sp.ampCoef = std::exp (-6.9f / (std::min (decay, 0.6f) * 0.35f * sr));
+                break;
             case SpiceType::pluck:
             {
                 const float period = sr / hz;
-                sp.damp = 0.2f + 0.78f * params.spiceTone;
+                sp.damp = 0.2f + 0.78f * tone;
                 sp.lineDelay = clampf (period - (1.0f - sp.damp) / sp.damp, 2.0f, (float) sp.line.size() - 3.0f);
                 std::fill (sp.line.begin(), sp.line.end(), 0.0f);
                 sp.linePos = 0;
                 sp.loopGain = std::pow (10.0f, -3.0f * period / (decay * sr));
-                sp.excite.setHz (600.0f + 9000.0f * params.spiceTone, sr);
+                sp.excite.setHz (600.0f + 9000.0f * tone, sr);
                 sp.excite.z = 0.0f;
                 sp.exciteLeft = (int) sp.lineDelay;
                 sp.last = 0.0f;
                 sp.amp = 1.0f;
                 break;
             }
+            case SpiceType::glitch:
+            {
+                sp.holdPeriod = 1 + (int) ((1.0f - tone) * 28.0f * (0.5f + rng.uni()));
+                sp.holdLeft = 0;
+                sp.gatePeriod = (int) ((0.012f + 0.05f * rng.uni()) * sr);
+                sp.gateLeft = sp.gatePeriod;
+                sp.gateOn = true;
+                sp.noiseMix = 0.15f + 0.5f * rng.uni();
+                sp.ampCoef = std::exp (-6.9f / (decay * 0.7f * sr));
+                break;
+            }
+            case SpiceType::grain:
+            {
+                const Sample& smp = *current;
+                const double srRatio = smp.sampleRate / (double) sr;
+                const float semis = params.mode == PlayMode::untuned ? 12.0f * rng.bi() : note - 60.0f;
+                sp.gInc = (double) std::exp2 (semis / 12.0f) * srRatio;
+                if (rng.uni() < 0.3f * (0.3f + var)) sp.gInc = -sp.gInc;
+                sp.gPos = (double) rng.uni() * std::max (2, smp.length());
+                sp.gLen = std::max (64, (int) (clampf (decay * 0.5f, 0.015f, 0.5f) * sr));
+                sp.gAge = 0;
+                sp.ampCoef = 1.0f;
+                break;
+            }
             case SpiceType::dust:
             case SpiceType::mix:
+            default:
             {
                 sp.band.reset();
-                sp.band.set (std::min (hz * 2.0f, sr * 0.4f), 3.0f + 8.0f * params.spiceTone, sr);
+                sp.band.set (std::min (hz * 2.0f, sr * 0.4f), 3.0f + 8.0f * tone, sr);
                 sp.burstLeft = (int) ((0.001f + 0.012f * rng.uni()) * sr);
                 sp.clicksLeft = rng.range (4);
                 sp.clickGap = (int) ((0.006f + 0.03f * rng.uni()) * sr);
@@ -1175,15 +1465,34 @@ private:
         {
             float y = 0.0f;
             if (s.attack < 1.0f) s.attack = std::min (1.0f, s.attack + s.attackStep);
+            const float pitchMul = std::abs (s.sweepSt) > 0.01f ? std::exp2 (s.sweepSt * s.sweepEnv / 12.0f) : 1.0f;
+            s.sweepEnv *= s.sweepCoef;
+            const float inc = std::min (0.45f, s.baseInc * pitchMul);
             switch (s.type)
             {
                 case SpiceType::ping:
+                case SpiceType::chirp:
+                case SpiceType::drop:
                 {
                     const float m = std::sin (twoPi * s.modPhase) * s.index;
-                    y = std::sin (twoPi * s.carPhase + m) * s.amp * s.attack;
-                    s.carPhase += s.carInc; if (s.carPhase >= 1.0f) s.carPhase -= 1.0f;
-                    s.modPhase += s.modInc; if (s.modPhase >= 1.0f) s.modPhase -= 1.0f;
+                    y = std::sin (twoPi * s.carPhase + m) * s.amp * s.attack * (s.type == SpiceType::ping ? 1.0f : 1.5f);
+                    s.carPhase += inc; if (s.carPhase >= 1.0f) s.carPhase -= 1.0f;
+                    s.modPhase += inc * s.modRatio; s.modPhase -= std::floor (s.modPhase);
                     s.index *= s.indexCoef;
+                    s.amp *= s.ampCoef;
+                    if (s.amp < 1.0e-4f) s.active = false;
+                    break;
+                }
+                case SpiceType::bell:
+                {
+                    const float m2 = std::sin (twoPi * s.mod2Phase) * s.index2;
+                    const float m1 = std::sin (twoPi * s.modPhase + m2) * s.index;
+                    y = std::sin (twoPi * s.carPhase + m1) * s.amp * s.attack;
+                    s.carPhase += inc; if (s.carPhase >= 1.0f) s.carPhase -= 1.0f;
+                    s.modPhase += inc * s.modRatio; s.modPhase -= std::floor (s.modPhase);
+                    s.mod2Phase += inc * s.mod2Ratio; s.mod2Phase -= std::floor (s.mod2Phase);
+                    s.index *= s.indexCoef;
+                    s.index2 *= s.indexCoef;
                     s.amp *= s.ampCoef;
                     if (s.amp < 1.0e-4f) s.active = false;
                     break;
@@ -1206,6 +1515,33 @@ private:
                     y = out * s.attack * 3.6f;
                     s.amp = std::max (std::abs (out), s.amp * 0.9997f);
                     if (s.exciteLeft <= 0 && s.amp < 1.0e-4f) s.active = false;
+                    break;
+                }
+                case SpiceType::glitch:
+                {
+                    if (--s.holdLeft <= 0)
+                    {
+                        s.holdLeft = s.holdPeriod;
+                        const float sq = s.carPhase < 0.5f ? 1.0f : -1.0f;
+                        s.hold = sq * (1.0f - s.noiseMix) + rng.bi() * s.noiseMix;
+                        s.hold = std::round (s.hold * 4.0f) / 4.0f;      // 3 bits
+                    }
+                    s.carPhase += inc; if (s.carPhase >= 1.0f) s.carPhase -= 1.0f;
+                    if (--s.gateLeft <= 0) { s.gateLeft = s.gatePeriod; s.gateOn = rng.uni() < 0.6f; }
+                    y = (s.gateOn ? s.hold : 0.0f) * s.amp * s.attack * 1.3f;
+                    s.amp *= s.ampCoef;
+                    if (s.amp < 1.0e-4f) s.active = false;
+                    break;
+                }
+                case SpiceType::grain:
+                {
+                    const Sample& smp = *current;
+                    const float w = hann[(size_t) ((s.gAge * hannSize) / s.gLen)];
+                    const float a = smp.read (smp.L, s.gPos);
+                    const float b = smp.R.size() == smp.L.size() ? smp.read (smp.R, s.gPos) : a;
+                    y = (a + b) * 0.5f * w * s.attack * 2.2f;
+                    s.gPos += s.gInc * (double) pitchMul;
+                    if (++s.gAge >= s.gLen) s.active = false;
                     break;
                 }
                 case SpiceType::dust:
@@ -1233,8 +1569,57 @@ private:
         }
     }
 
+    /** Bus des épices : CRUSH (échantillonnage + bits) puis delay ping-pong calé au tempo. */
+    void processSpiceBus (float* L, float* R, int n)
+    {
+        const bool crush = params.spiceCrush > 0.001f;
+        const int holdN = 1 + (int) (params.spiceCrush * params.spiceCrush * 24.0f);
+        const float steps = std::exp2 (12.0f - 9.0f * params.spiceCrush);
+        const float mix = params.spiceDelay;
+        const int size = (int) delayL.size();
+        const float delaySamples = clampf ((float) (params.spiceDelayBeats * 60.0 / bpm) * sr, 16.0f, (float) size - 4.0f);
+        const float fb = clampf (params.spiceDelayFb, 0.0f, 0.92f);
+        delayDampL.setHz (5200.0f, sr); delayDampR.a = delayDampL.a;
+        for (int i = 0; i < n; ++i)
+        {
+            float l = L[i], r = R[i];
+            if (crush)
+            {
+                if (++crushCount >= holdN) { crushCount = 0; crushHoldL = l; crushHoldR = r; }
+                l = std::round (crushHoldL * steps) / steps;
+                r = std::round (crushHoldR * steps) / steps;
+            }
+            if (mix > 0.001f || fb > 0.0f)
+            {
+                float rp = (float) delayPos - delaySamples;
+                if (rp < 0.0f) rp += (float) size;
+                const int ri = (int) rp;
+                const float fr = rp - (float) ri;
+                const int rj = (ri + 1) % size;
+                const float dl = delayL[(size_t) ri] + fr * (delayL[(size_t) rj] - delayL[(size_t) ri]);
+                const float dr = delayR[(size_t) ri] + fr * (delayR[(size_t) rj] - delayR[(size_t) ri]);
+                delayL[(size_t) delayPos] = (l + r) * 0.5f + delayDampR.lp (dr) * fb;    // ping-pong
+                delayR[(size_t) delayPos] = delayDampL.lp (dl) * fb;
+                if (++delayPos >= size) delayPos = 0;
+                l += dl * mix;
+                r += dr * mix;
+            }
+            L[i] = l; R[i] = r;
+        }
+    }
+
     //--------------------------------------------------------------------------
     const Wavetables& tables;
+    const Sample& texture;
+    std::atomic<const Sample*> external { nullptr };
+    const Sample* current = nullptr;
+    static constexpr int hannSize = 1024;
+    std::array<float, hannSize + 1> hann {};
+    float modGrainPos = 0.3f;
+    std::vector<float> delayL, delayR;
+    int delayPos = 0, crushCount = 0;
+    OnePole delayDampL, delayDampR;
+    float crushHoldL = 0.0f, crushHoldR = 0.0f;
     Params params;
     float sr = 48000.0f;
     Rng rng { 0x5eedu };
