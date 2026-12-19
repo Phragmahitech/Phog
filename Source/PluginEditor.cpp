@@ -713,6 +713,10 @@ void PhogFacade::chooseSample()
 PhogFacade::~PhogFacade()
 {
     stopTimer();
+    // les liaisons des potards du point choisi d'abord : leurs potards (dans « sliders ») sont détruits avant elles
+    for (auto& att : pointAttachments) att.reset();
+    grainView.getSelected = nullptr;
+    grainView.onSelect = nullptr;
     setLookAndFeel (nullptr);
 }
 

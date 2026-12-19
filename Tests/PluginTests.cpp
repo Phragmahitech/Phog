@@ -311,6 +311,17 @@ static void testEditor (const juce::File& dir)
         shoot ("phog_75.png");
     }
     editor.reset();
+
+    // ouvrir / fermer l'éditeur plusieurs fois (comme pluginval), avec des points sélectionnés
+    for (int k = 0; k < 6; ++k)
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> e2 (p->createEditor());
+        if (auto* pe = dynamic_cast<PhogAudioProcessorEditor*> (e2.get()))
+            if (auto* b = dynamic_cast<juce::Button*> (pe->getFacade().findControl ("point_" + juce::String (1 + k % 2)))) b->triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (30);
+        e2.reset();
+    }
+    check (true, "éditeur ouvert et fermé 6 fois");
 }
 
 int main (int argc, char** argv)

@@ -1,0 +1,2 @@
+/usr/bin/ar qc libPhogAssets.a CMakeFiles/PhogAssets.dir/juce_binarydata_PhogAssets/JuceLibraryCode/BinaryData1.cpp.o CMakeFiles/PhogAssets.dir/juce_binarydata_PhogAssets/JuceLibraryCode/BinaryData2.cpp.o
+/usr/bin/ranlib libPhogAssets.a
